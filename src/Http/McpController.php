@@ -7,13 +7,20 @@ namespace Kinetis\Mcp\Http;
 use Kinetis\Container\RequestScope;
 use Kinetis\Http\Attributes\Middleware;
 use Kinetis\Http\Attributes\Post;
+use Generator;
+use Kinetis\Http\EventStream;
+use Kinetis\Http\ServerEvent;
 use Kinetis\Http\StreamedResponse;
 use Kinetis\McpProtocol\Exception\JsonRpcException;
 use Kinetis\McpProtocol\JsonRpcCodec;
 use Kinetis\McpProtocol\McpServer;
+use Kinetis\Runtime\ClientConnectionInterface;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Revolt\EventLoop;
+use Revolt\EventLoop\Suspension;
+use Throwable;
 
 /**
  * MCP's Streamable HTTP transport as an ordinary route, which is what
@@ -42,6 +49,7 @@ final readonly class McpController
     public function __construct(
         private McpServer $mcp,
         private RequestScope $scope,
+        private ClientConnectionInterface $connection,
     ) {}
 
     #[Post('/mcp')]
@@ -182,7 +190,7 @@ final readonly class McpController
      * before the body starts streaming, so any JSON-RPC error surfaces
      * inside the final event's payload instead.
      *
-     * The emitter dispatches on the very scope injected here, which Kernel
+     * The call dispatches on the very scope injected here, which Kernel
      * keeps alive until the stream is emitted or abandoned and disposes
      * exactly once through its own lease. So a streamed call resolves from
      * the same container an ordinary one does: whatever an `mcp`-group
@@ -191,45 +199,137 @@ final readonly class McpController
      * scope's lifetime is this package's to decide; see
      * {@see \Kinetis\Http\StreamScopeLease}.
      *
+     * The server pushes each message into its emit callback, and an
+     * EventStream pulls events, so the two meet one message at a time.
+     * The call runs inline in the emitter, in the Fiber that dispatched
+     * the request, which request-scoped services that refuse other Fibers
+     * require. The EventStream writes from a Fiber queued on the event
+     * loop. The emit callback returns once the writer has written its
+     * event, so progress reaches the client as the tool reports it, in
+     * order, including from a tool that never waits, and the final
+     * response is written last.
+     *
+     * When the stream ends early, because the client is gone, the call
+     * runs on with its later messages discarded. The emitter returns only
+     * after both the call and the writer have finished, so neither outlives
+     * the request scope; a write failure is then rethrown.
+     *
      * @param array<string, mixed> $message
      */
     private function stream(array $message): ResponseInterface
     {
-        $inner = new Response(200, [
-            'Content-Type' => 'text/event-stream',
-            'X-Accel-Buffering' => 'no',
-        ]);
-
         $mcp = $this->mcp;
         $scope = $this->scope;
+        /** @var list<array{ServerEvent, Suspension<null>|null}> $pending each event with the reporter waiting for it to be written */
+        $pending = [];
+        // Shared by reference with the closures below, which flip them.
+        /** @var bool $finished */
+        $finished = false;
+        /** @var bool $closed */
+        $closed = false;
+        /** @var Suspension<null>|null $consumer the writer, waiting for a message */
+        $consumer = null;
 
-        $emitter = static function () use ($mcp, $message, $scope): void {
-            $write = static function (array $payload): void {
-                echo 'data: ' . \json_encode($payload, JSON_THROW_ON_ERROR) . "\n\n";
-
-                if (\function_exists('ob_flush')) {
-                    @\ob_flush();
-                }
-
-                \flush();
-            };
-
-            // $mcp->handle() never throws — the same top-level containment
-            // the stdio loop relies on — so $response is always the real,
-            // already-computed outcome. write()'s own output step can
-            // still fail: an ob_start() handler installed further up the
-            // stack throwing when @ob_flush() invokes it (`@` suppresses
-            // PHP warnings, not a thrown exception). That failure is the
-            // primary one, and the lease wrapping this emitter still
-            // disposes the scope around it.
-            $response = $mcp->handle($message, $write, $scope);
-
-            if ($response !== null) {
-                $write($response);
+        $wake = static function (?Suspension &$suspension): void {
+            if ($suspension !== null) {
+                $waiting = $suspension;
+                $suspension = null;
+                $waiting->resume();
             }
         };
 
-        return new StreamedResponse($inner, $emitter);
+        $events = (static function () use (&$pending, &$finished, &$closed, &$consumer, $wake): Generator {
+            try {
+                while (true) {
+                    if ($pending !== []) {
+                        [$event, $reporter] = $pending[0];
+
+                        yield $event;
+                        \array_shift($pending);
+                        $wake($reporter);
+
+                        continue;
+                    }
+
+                    if ($finished) {
+                        return;
+                    }
+
+                    $consumer = EventLoop::getSuspension();
+                    $consumer->suspend();
+                }
+            } finally {
+                $closed = true;
+
+                foreach ($pending as [, $reporter]) {
+                    $wake($reporter);
+                }
+
+                $pending = [];
+            }
+        })();
+
+        $sse = EventStream::response($events, $this->connection);
+        $write = $sse->getEmitter();
+
+        return new StreamedResponse($sse, static function () use ($mcp, $message, $scope, $write, &$pending, &$finished, &$closed, &$consumer, $wake): void {
+            $written = false;
+            $writeFailure = null;
+            /** @var Suspension<null>|null $caller this emitter, waiting for the writer to finish */
+            $caller = null;
+
+            // The generator's finally block flips $closed; keep it a bool here.
+            /** @var bool $closed */
+            EventLoop::queue(static function () use ($write, &$written, &$writeFailure, &$caller, $wake): void {
+                try {
+                    $write();
+                } catch (Throwable $failure) {
+                    $writeFailure = $failure;
+                }
+
+                $written = true;
+                $wake($caller);
+            });
+
+            $emit = static function (array $payload) use (&$pending, &$closed, &$consumer, $wake): void {
+                if ($closed) {
+                    return;
+                }
+
+                $reporter = EventLoop::getSuspension();
+                $pending[] = [self::event($payload), $reporter];
+                $wake($consumer);
+                $reporter->suspend();
+            };
+
+            try {
+                $response = $mcp->handle($message, $emit, $scope);
+
+                if ($response !== null && !$closed) {
+                    $pending[] = [self::event($response), null];
+                }
+            } finally {
+                $finished = true;
+                $wake($consumer);
+
+                while (!$written) {
+                    $caller = EventLoop::getSuspension();
+                    $caller->suspend();
+                }
+            }
+
+            if ($writeFailure !== null) {
+                throw $writeFailure;
+            }
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private static function event(array $payload): ServerEvent
+    {
+        return new ServerEvent(\json_encode($payload, JSON_THROW_ON_ERROR));
     }
 
     private function json(mixed $data, int $status): ResponseInterface

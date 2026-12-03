@@ -15,6 +15,7 @@ use Kinetis\Mcp\KinetisMcpApplication;
 use Kinetis\Mcp\McpDispatcher;
 use Kinetis\Mcp\McpRegistry;
 use Kinetis\Mcp\Tests\Fixtures\AccountController;
+use Kinetis\Mcp\Tests\Fixtures\ConcurrentProgressController;
 use Kinetis\Mcp\Tests\Fixtures\DisposalFailingToolController;
 use Kinetis\Mcp\Tests\Fixtures\DisposalRecorder;
 use Kinetis\Mcp\Tests\Fixtures\GlobalMiddleware;
@@ -29,16 +30,21 @@ use Kinetis\Mcp\Tests\Fixtures\PublishesUserMiddleware;
 use Kinetis\Mcp\Tests\Fixtures\ReadsBodyMiddleware;
 use Kinetis\Mcp\Tests\Fixtures\RecordingMiddleware;
 use Kinetis\Mcp\Tests\Fixtures\RequestNoteReportingController;
+use Kinetis\Mcp\Tests\Fixtures\StreamingProgressController;
+use Kinetis\Mcp\Tests\Fixtures\StreamingProgressRecorder;
 use Kinetis\Mcp\Tests\Fixtures\ThrowingLogger;
 use Kinetis\Mcp\Tests\Fixtures\ThrowingResourceController;
 use Kinetis\Mcp\Tests\Fixtures\ThrowsAfterFirstResolutionLogger;
 use Kinetis\Mcp\Tests\Fixtures\UserController;
 use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\ServerInfo;
+use Kinetis\Runtime\ClientConnectionInterface;
+use Kinetis\Runtime\UnobservableClientConnection;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
+use Revolt\EventLoop;
 use RuntimeException;
 use Throwable;
 
@@ -756,6 +762,134 @@ final class McpControllerTest extends TestCase
         self::assertFalse($last['result']['isError']);
     }
 
+    /**
+     * Each progress notification is flushed before report() returns, so
+     * the client sees it while the tool is still running — including a
+     * tool that never waits on the event loop.
+     */
+    public function test_each_progress_notification_is_flushed_before_the_tool_continues(): void
+    {
+        StreamingProgressRecorder::reset();
+
+        $frames = $this->emitCounting($this->streamingProgressCall(wait: 0.0));
+
+        self::assertCount(4, $frames);
+        self::assertSame([
+            'reported 1 after 1 flushes',
+            'reported 2 after 2 flushes',
+            'reported 3 after 3 flushes',
+            'returned',
+            'disposed',
+        ], StreamingProgressRecorder::$steps);
+        self::assertSame('notifications/progress', self::frame($frames[2])['method']);
+        self::assertSame(['done' => true], json_decode(self::frame($frames[3])['result']['content'][0]['text'], true));
+    }
+
+    /**
+     * Request-scoped services such as an entity manager or a transaction
+     * refuse calls from a Fiber other than the one that created them, so
+     * a streamed call runs in the Fiber that dispatched the request and
+     * emits its body, as a buffered call does.
+     */
+    public function test_a_streamed_tool_runs_in_the_fiber_that_dispatched_the_request(): void
+    {
+        StreamingProgressRecorder::reset();
+        $frames = [];
+
+        $request = new \Fiber(function () use (&$frames): void {
+            $frames = $this->emitCounting($this->streamingProgressCall(wait: 0.01));
+        });
+        $request->start();
+        EventLoop::run();
+
+        self::assertTrue($request->isTerminated());
+        self::assertCount(4, $frames);
+        self::assertSame($request, StreamingProgressRecorder::$toolFiber);
+    }
+
+    public function test_a_tool_waiting_on_the_event_loop_streams_its_progress_in_order(): void
+    {
+        StreamingProgressRecorder::reset();
+
+        $frames = $this->emitCounting($this->streamingProgressCall(wait: 0.02));
+
+        self::assertSame([1, 2, 3], array_map(
+            static fn (string $frame): int => self::frame($frame)['params']['progress'],
+            array_slice($frames, 0, 3),
+        ));
+        self::assertSame(1, self::frame($frames[3])['id']);
+        self::assertSame('disposed', end(StreamingProgressRecorder::$steps));
+    }
+
+    /**
+     * The client leaves after the first notification: nothing more is
+     * written, the tool still runs to its end with its later
+     * notifications discarded, and only then is the request scope it
+     * resolves from disposed.
+     */
+    public function test_a_client_that_leaves_ends_the_stream_after_the_call_returns_and_before_its_scope_is_disposed(): void
+    {
+        StreamingProgressRecorder::reset();
+        $connection = new class implements ClientConnectionInterface {
+            #[\Override]
+            public function isGone(): bool
+            {
+                return StreamingProgressRecorder::$flushes >= 1;
+            }
+        };
+
+        $frames = $this->emitCounting($this->streamingProgressCall(wait: 0.02, connection: $connection));
+
+        self::assertCount(1, $frames);
+        self::assertSame('notifications/progress', self::frame($frames[0])['method']);
+        self::assertSame([
+            'reported 1 after 1 flushes',
+            'reported 2 after 1 flushes',
+            'reported 3 after 1 flushes',
+            'returned',
+            'disposed',
+        ], StreamingProgressRecorder::$steps);
+        self::assertSame([], EventLoop::getIdentifiers(), 'no fiber or watcher outlives the request');
+    }
+
+    /**
+     * A tool that fans out reports from several Fibers at once. Every
+     * report is written in the order it was made, each report() returns
+     * once its own frame has been flushed, and the tool completes with its
+     * normal result.
+     */
+    public function test_progress_reported_from_concurrent_fibers_is_written_in_order_and_resumes_every_reporter(): void
+    {
+        StreamingProgressRecorder::reset();
+
+        $frames = $this->emitCounting($this->streamedCall(ConcurrentProgressController::class, 'report_concurrently', []));
+
+        self::assertCount(5, $frames);
+        $reports = array_values(array_filter(
+            StreamingProgressRecorder::$steps,
+            static fn (string $step): bool => str_contains($step, ' reports '),
+        ));
+        self::assertCount(4, $reports);
+        // Each report takes the next number, so report order is 1, 2, 3, 4.
+        self::assertSame([1, 2, 3, 4], array_map(
+            static fn (string $frame): int => self::frame($frame)['params']['progress'],
+            array_slice($frames, 0, 4),
+        ));
+
+        foreach ($reports as $report) {
+            [$name, , $step] = explode(' ', $report);
+            $resumed = array_values(preg_grep("/^{$name} resumed after {$step} at \\d+ flushes$/", StreamingProgressRecorder::$steps));
+            self::assertCount(1, $resumed, "{$name} returned from reporting {$step}");
+            self::assertGreaterThanOrEqual((int) $step, (int) explode(' ', $resumed[0])[5], "{$name} returned before frame {$step} was flushed");
+        }
+
+        $last = self::frame($frames[4]);
+        self::assertSame(1, $last['id']);
+        self::assertFalse($last['result']['isError']);
+        self::assertSame(['done' => ['a', 'b']], json_decode($last['result']['content'][0]['text'], true));
+        self::assertSame([], EventLoop::getIdentifiers(), 'no fiber or watcher outlives the request');
+    }
+
     public function test_a_tools_call_without_a_progress_token_stays_a_buffered_json_response(): void
     {
         $kernel = $this->progressMcpKernel();
@@ -906,10 +1040,9 @@ final class McpControllerTest extends TestCase
     /**
      * A genuine output failure, not a manufactured one: PHP invokes an
      * ob_start() handler callback whenever its buffer is flushed, and a
-     * callback that throws makes ob_flush() itself throw — the emitter's
-     * own `@ob_flush()` suppresses PHP warnings, not a real thrown
-     * exception, so this reaches the exact code path a broken or closed
-     * output stream would. Proves the real output failure propagates as
+     * callback that throws makes the `ob_flush()` EventStream calls while
+     * a buffer is open throw too, so this reaches the exact code path a
+     * broken or closed output stream would. Proves the real output failure propagates as
      * the primary failure, the request scope behind the stream is still
      * fully disposed (every dispose callback attempted, including a
      * simultaneous disposal failure — contained and logged separately, not
@@ -1081,6 +1214,84 @@ final class McpControllerTest extends TestCase
         $router->register(McpController::class);
 
         return new Kernel($app, $router, middlewareGroups: $middlewareGroups ?? ['mcp' => [McpOriginMiddleware::class]]);
+    }
+
+    private function streamingProgressCall(float $wait, ?ClientConnectionInterface $connection = null): StreamedResponse
+    {
+        return $this->streamedCall(StreamingProgressController::class, 'report_and_record', ['wait' => $wait], $connection);
+    }
+
+    /**
+     * @param class-string $controller
+     * @param array<string, mixed> $arguments
+     */
+    private function streamedCall(string $controller, string $tool, array $arguments, ?ClientConnectionInterface $connection = null): StreamedResponse
+    {
+        $app = $this->appWith($controller);
+        $app->boot();
+        $router = new Router();
+        $router->register(McpController::class);
+        $kernel = new Kernel(
+            $app,
+            $router,
+            middlewareGroups: ['mcp' => [McpOriginMiddleware::class]],
+            clientConnection: $connection ?? new UnobservableClientConnection(),
+        );
+
+        $response = $kernel->handle($this->mcpRequest([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => ['name' => $tool, ...($arguments === [] ? [] : ['arguments' => $arguments]), '_meta' => ['progressToken' => 'tok']],
+        ]));
+        self::assertInstanceOf(StreamedResponse::class, $response);
+
+        return $response;
+    }
+
+    /**
+     * Emits into a buffer that records each flush as one frame and counts
+     * it in StreamingProgressRecorder, where the tool and the client
+     * connection read it. Bytes written without a flush fail the test.
+     *
+     * @return list<string>
+     */
+    private function emitCounting(StreamedResponse $response): array
+    {
+        $frames = [];
+        $unflushed = '';
+
+        ob_start(static function (string $buffer, int $phase) use (&$frames, &$unflushed): string {
+            if (($phase & PHP_OUTPUT_HANDLER_FLUSH) !== 0) {
+                $frames[] = $buffer;
+                StreamingProgressRecorder::$flushes++;
+            } else {
+                $unflushed .= $buffer;
+            }
+
+            return '';
+        });
+
+        try {
+            ($response->getEmitter())();
+        } finally {
+            ob_end_clean();
+        }
+
+        self::assertSame('', $unflushed, 'Output was written without a flush.');
+
+        return $frames;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function frame(string $frame): array
+    {
+        self::assertStringStartsWith('data: ', $frame);
+        self::assertStringEndsWith("\n\n", $frame);
+
+        return json_decode(substr($frame, strlen('data: ')), true, flags: JSON_THROW_ON_ERROR);
     }
 
     private function disposalFailingCall(): ServerRequest
