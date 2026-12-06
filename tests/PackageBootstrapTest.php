@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kinetis\Mcp\Tests;
 
+use Composer\InstalledVersions;
 use Kinetis\Config\Config;
 use Kinetis\Container\AppScope;
 use Kinetis\Mcp\McpRegistry;
@@ -38,7 +39,7 @@ final class PackageBootstrapTest extends TestCase
         self::assertContains('create_user', $names);
     }
 
-    public function test_the_bound_server_names_kinetis_on_initialize(): void
+    public function test_the_bound_server_names_kinetis_at_its_installed_version_on_initialize(): void
     {
         $app = new AppScope();
         $app->instance(McpRegistry::class, new McpRegistry());
@@ -61,5 +62,6 @@ final class PackageBootstrapTest extends TestCase
         self::assertNotNull($response);
         self::assertSame('2025-06-18', $response['result']['protocolVersion']);
         self::assertSame('Kinetis', $response['result']['serverInfo']['name']);
+        self::assertSame(InstalledVersions::getPrettyVersion('kinetis/mcp'), $response['result']['serverInfo']['version']);
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kinetis\Mcp;
 
+use Composer\InstalledVersions;
 use Kinetis\Config\Config;
 use Kinetis\Container\AppScope;
 use Kinetis\Container\PackageBootstrapInterface;
@@ -11,6 +12,7 @@ use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\ServerInfo;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 
 /**
  * Declared via `extra.kinetis`: binds the shared {@see McpServer} around
@@ -29,6 +31,8 @@ use Psr\Log\LoggerInterface;
  */
 final readonly class PackageBootstrap implements PackageBootstrapInterface
 {
+    private const string PACKAGE = 'kinetis/mcp';
+
     #[\Override]
     public function register(AppScope $app, Config $config): void
     {
@@ -39,9 +43,23 @@ final readonly class PackageBootstrap implements PackageBootstrapInterface
             $logger = $container->get(LoggerInterface::class);
 
             return new McpServer(
-                new ServerInfo('Kinetis', '1.0.0'),
+                new ServerInfo('Kinetis', self::version()),
                 new KinetisMcpApplication($registry, new McpDispatcher($container), $logger),
             );
         });
+    }
+
+    /**
+     * The version Composer records for the installed kinetis/mcp package,
+     * which `initialize` reports as the server's version.
+     *
+     * @throws RuntimeException when Composer records no version for this
+     *         package, so the server cannot state its own version.
+     */
+    private static function version(): string
+    {
+        $version = InstalledVersions::isInstalled(self::PACKAGE) ? InstalledVersions::getPrettyVersion(self::PACKAGE) : null;
+
+        return $version ?? throw new RuntimeException('No installed ' . self::PACKAGE . ' package was found, so the server cannot state its own version.');
     }
 }
