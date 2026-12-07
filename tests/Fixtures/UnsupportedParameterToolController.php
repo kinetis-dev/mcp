@@ -15,7 +15,7 @@ use Kinetis\Mcp\Attributes\McpTool;
  */
 final readonly class UnsupportedParameterToolController
 {
-    #[McpTool(name: 'unsupported_parameter', description: 'Never actually reachable — registration always rejects it')]
+    #[McpTool(name: 'unsupported_parameter', description: 'Never actually reachable; registration always rejects it')]
     public function run(object $extra): array
     {
         return ['extra' => $extra];

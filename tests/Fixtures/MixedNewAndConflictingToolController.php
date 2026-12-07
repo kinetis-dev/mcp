@@ -8,7 +8,7 @@ use Kinetis\Mcp\Attributes\McpTool;
 
 /**
  * One genuinely new tool name plus one that collides with
- * AccountController's — proves register() is atomic: a class that
+ * AccountController's. It proves register() is atomic: a class that
  * fails must add nothing, not even the definitions checked before the
  * conflicting one was found.
  */

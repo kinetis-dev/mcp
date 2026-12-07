@@ -16,8 +16,8 @@ use Throwable;
 /**
  * Makes each stdio message its own unit of work: a fresh RequestScope per
  * decoded message, disposed once the response has been computed. A stdio
- * server is a persistent process by definition — the same reasoning
- * QueueWorker applies per job — so a tool that stashes state on the scope
+ * server is a persistent process by definition (the same reasoning
+ * QueueWorker applies per job), so a tool that stashes state on the scope
  * of one call must never see it on the next.
  *
  * Over HTTP there is no decorator: the request already has a scope that

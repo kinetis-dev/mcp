@@ -8,7 +8,7 @@ use Kinetis\Mcp\Attributes\McpTool;
 
 /**
  * Declares a tool name AccountController already claims, from a
- * genuinely different class/method — the cross-class conflict
+ * genuinely different class/method: the cross-class conflict
  * McpRegistry::register() must reject.
  */
 final readonly class DuplicateToolNameController

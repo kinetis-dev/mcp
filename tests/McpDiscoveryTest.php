@@ -13,7 +13,7 @@ final class McpDiscoveryTest extends TestCase
     /**
      * The fixture project under tests/Fixtures/Project: its own
      * composer.json PSR-4 root, a tool in a Mcp/ directory and one in a
-     * deliberately unconventional location — no directory convention
+     * deliberately unconventional location, with no directory convention
      * required.
      */
     private function fixtureProject(): string

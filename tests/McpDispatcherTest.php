@@ -99,7 +99,7 @@ final class McpDispatcherTest extends TestCase
 
     public function test_a_non_numeric_scalar_tool_argument_throws_a_validation_exception(): void
     {
-        // Same declared-type-mismatch policy applied to #[Body]/#[Query] —
+        // Same declared-type-mismatch policy applied to #[Body]/#[Query]:
         // an MCP tool argument's JSON value is exactly as typed as a
         // request body, so it gets the identical check.
         $tool = $this->registry()->findTool('get_user_status');
@@ -149,7 +149,7 @@ final class McpDispatcherTest extends TestCase
         } catch (ValidationException $e) {
             // Not "data.requiredNullable": callTool()'s own 'data' param is
             // the top-level DTO itself here, hydrated directly via
-            // Hydrator::hydrate() — a parent segment is prefixed onto a
+            // Hydrator::hydrate(); a parent segment is prefixed onto a
             // violation's path only when a DTO is nested *inside*
             // another one, which this fixture's own single top-level DTO
             // argument never is.
@@ -257,7 +257,7 @@ final class McpDispatcherTest extends TestCase
     /**
      * A constraint attribute on a scalar tool argument is a rule the
      * tool's own inputSchema already publishes (`exclusiveMinimum`,
-     * `enum`), so the call is checked against it — the same rule, the
+     * `enum`), so the call is checked against it: the same rule, the
      * same violation, as the identical attribute on an HTTP #[Query]
      * parameter.
      */
@@ -309,8 +309,8 @@ final class McpDispatcherTest extends TestCase
     /**
      * An argument the call had to carry and did not is invalid client
      * input, reported in the same structured vocabulary every other
-     * argument failure uses — the same `required` violation an absent
-     * #[Body] member and an absent #[Query] parameter produce — rather
+     * argument failure uses (the same `required` violation an absent
+     * #[Body] member and an absent #[Query] parameter produce) rather
      * than as a server-side failure the client cannot act on.
      */
     public function test_an_absent_defaultless_argument_is_a_required_violation(): void
@@ -398,7 +398,7 @@ final class McpDispatcherTest extends TestCase
 
     /**
      * Registration refuses this tool's schema, but a plan is derived
-     * from the method itself — so binding has to refuse the same
+     * from the method itself, so binding has to refuse the same
      * declaration rather than treating an argument with no single wire
      * shape as mixed.
      */
@@ -442,7 +442,7 @@ final class McpDispatcherTest extends TestCase
         $app = new AppScope();
         $app->boot();
 
-        // Binding plans keyed for a completely different tool — this one
+        // Binding plans keyed for a completely different tool; this one
         // must still dispatch correctly via live derivePlan().
         $dispatcher = new McpDispatcher($app, ['SomeOther\Class::method' => []]);
         $tool = $this->registry()->findTool('get_user_status');
@@ -502,7 +502,7 @@ final class McpDispatcherTest extends TestCase
     /**
      * A DTO argument's own object is closed by the hydrator, one level
      * in. Its path follows this dispatcher's existing convention for a
-     * DTO-typed argument — the DTO's own member name, unprefixed, the
+     * DTO-typed argument: the DTO's own member name, unprefixed, the
      * same as every other failure inside one (see
      * test_a_defaultless_nullable_nested_field_rejects_omission()).
      */
@@ -524,7 +524,7 @@ final class McpDispatcherTest extends TestCase
 
     /**
      * ProgressReporter is injected by the server, so it is not a name a
-     * client may send — it is neither required of a call nor accepted
+     * client may send; it is neither required of a call nor accepted
      * from one.
      */
     public function test_the_progress_reporter_is_not_a_client_argument_name(): void

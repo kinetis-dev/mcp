@@ -7,7 +7,7 @@ namespace Kinetis\Mcp;
 use Kinetis\McpProtocol\ProgressEmitter;
 
 /**
- * Injected into a tool method by type — see McpDispatcher::derivePlan() —
+ * Injected into a tool method by type (see McpDispatcher::derivePlan())
  * so it can report progress on a long-running call without knowing
  * anything about the transport carrying that progress out.
  *

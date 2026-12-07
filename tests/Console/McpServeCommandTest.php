@@ -17,8 +17,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * The MCP server as a command. It reads JSON-RPC one message per line from
  * stdin and writes one per line back, so driving it with in-memory streams
- * exercises the whole thing — project-root resolution, registry
- * construction, dispatcher wiring, and the transport loop — and stops when
+ * exercises the whole thing (project-root resolution, registry
+ * construction, dispatcher wiring, and the transport loop) and stops when
  * the input is exhausted rather than blocking on a terminal.
  */
 final class McpServeCommandTest extends TestCase
@@ -57,7 +57,7 @@ final class McpServeCommandTest extends TestCase
     }
 
     /**
-     * A project with nothing to serve still answers cleanly — empty lists,
+     * A project with nothing to serve still answers cleanly: empty lists,
      * not errors. In a real install the docs resources appear here too,
      * contributed through this package's own extra.kinetis scan root, which
      * a scratch directory with no installed.json cannot carry.

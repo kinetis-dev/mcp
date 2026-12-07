@@ -12,7 +12,7 @@
     <php>
         <!--
             Tests that assert a misconfiguration is refused go through
-            ExceptionHandlerMiddleware, which logs via error_log() —
+            ExceptionHandlerMiddleware, which logs via error_log(),
             writing to STDERR by default. Infection stops a test process
             the instant it sees a byte on STDERR, so its baseline run
             fails at whichever test happens to run first. Scoped to this

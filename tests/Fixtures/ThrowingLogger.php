@@ -9,7 +9,7 @@ use RuntimeException;
 use Stringable;
 
 /**
- * Every call throws — proving McpServer's own terminal error boundary
+ * Every call throws, proving McpServer's own terminal error boundary
  * (both the outer unexpected-exception catch and callTool()'s inner
  * one) keeps returning a valid response even when the logger it reports
  * through is itself broken. Records the call before throwing, so a test

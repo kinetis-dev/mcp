@@ -23,7 +23,7 @@ use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Each MCP message is its own unit of work — the same discipline an HTTP
+ * Each MCP message is its own unit of work, the same discipline an HTTP
  * request, a queue job, and a CLI command already get. Everything here
  * asserts on behavior a tool can observe (the scope it was handed, what
  * survives to the next call, when dispose hooks fire), so these tests
@@ -40,7 +40,7 @@ final class McpScopeLifecycleTest extends TestCase
         $second = self::toolResult($this->postTool($kernel, 2));
 
         // A marker registered on the first call's scope is gone on the
-        // second — the scopes are per message, not shared and not the
+        // second; the scopes are per message, not shared and not the
         // disconnected autowired scope AppScope would produce (that one
         // is also fresh per get(), so the identity check below is what
         // separates the two: see the dispose test for the connected half
@@ -57,7 +57,7 @@ final class McpScopeLifecycleTest extends TestCase
 
         $response = $this->postTool($kernel, 1, 'register_dispose_hook');
 
-        // The hook reached an AppScope-held recorder — which is only
+        // The hook reached an AppScope-held recorder, which is only
         // possible if the scope the tool was handed is connected to the
         // real AppScope (a disconnected autowired scope would resolve a
         // fresh DisposeRecorder nobody else sees), and only counted if
@@ -141,8 +141,8 @@ final class McpScopeLifecycleTest extends TestCase
     }
 
     /**
-     * The streamed path: the scope lives for the whole call — the tool is
-     * still reporting progress while events are written — and its dispose
+     * The streamed path: the scope lives for the whole call (the tool is
+     * still reporting progress while events are written), and its dispose
      * hook fires only after the final event carrying the JSON-RPC
      * response, never between progress events.
      */
@@ -167,7 +167,7 @@ final class McpScopeLifecycleTest extends TestCase
         $response = $kernel->handle($request);
         self::assertInstanceOf(StreamedResponse::class, $response);
 
-        // Building the response has not run the tool yet — the scope, and
+        // Building the response has not run the tool yet; the scope, and
         // its hook, exist only while the emitter runs.
         self::assertSame(0, $app->get(DisposeRecorder::class)->disposals);
 

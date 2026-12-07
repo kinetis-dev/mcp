@@ -8,7 +8,7 @@ use Psr\Log\AbstractLogger;
 use Stringable;
 
 /**
- * Records every log call instead of writing anywhere — shared across
+ * Records every log call instead of writing anywhere; shared across
  * suites (Persistence, Http, Mcp) that need to assert a framework
  * internal actually logged something, rather than re-implementing the
  * same spy in each one.

@@ -27,8 +27,8 @@ use Throwable;
  * gives every message the full request lifecycle with nothing special to
  * wire: dispatchCore() creates the scope this controller resolves from,
  * with every AppScope::onRequestScopeCreated() initializer already run on
- * it, and the `mcp` middleware group — resolved from the same scope, like
- * any route middleware — can authenticate and publish
+ * it, and the `mcp` middleware group (resolved from the same scope, like
+ * any route middleware) can authenticate and publish
  * CurrentUserInterface where the tool actually sees it. That scope is
  * passed straight to the server as the message's context; this controller
  * creates none of its own and disposes none.
@@ -40,7 +40,7 @@ use Throwable;
  * none is ever required.
  *
  * `MCP-Protocol-Version` is the only protocol header, and the only state
- * anything here reads about which revision is in play — nothing is
+ * anything here reads about which revision is in play; nothing is
  * remembered between requests to infer it from.
  */
 #[Middleware('@mcp')]
@@ -157,7 +157,7 @@ final readonly class McpController
      * carrying a well-formed progress token never opens a stream, because
      * there is no response to end it with. `array_key_exists()` rather
      * than a `?? null` check, since `id: null` is a request whose id is
-     * null — an invalid one this revision rejects — and never a
+     * null (an invalid one this revision rejects) and never a
      * notification.
      *
      * A malformed token is deliberately not streamed either: the server
@@ -186,7 +186,7 @@ final readonly class McpController
     /**
      * An SSE response scoped to this one request: zero or more
      * `notifications/progress` events, then one final event carrying the
-     * JSON-RPC response. HTTP status is always 200 — headers are sent
+     * JSON-RPC response. HTTP status is always 200: headers are sent
      * before the body starts streaming, so any JSON-RPC error surfaces
      * inside the final event's payload instead.
      *

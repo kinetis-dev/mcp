@@ -8,8 +8,8 @@ use Kinetis\Mcp\Attributes\McpResource;
 use RuntimeException;
 
 /**
- * A read has no isError result of its own — that convention belongs to
- * tools — so a resource method throwing becomes the -32603 Internal error
+ * A read has no isError result of its own (that convention belongs to
+ * tools), so a resource method throwing becomes the -32603 Internal error
  * KinetisMcpApplication::readResource() raises, which is the path this
  * fixture exists to exercise.
  *

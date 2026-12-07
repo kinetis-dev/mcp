@@ -8,7 +8,7 @@ use Kinetis\Mcp\Attributes\McpTool;
 
 /**
  * Two different methods on the same class both claim the same tool
- * name — a conflict register() must catch within a single call, not
+ * name, a conflict register() must catch within a single call, not
  * only across two separate ones.
  */
 final readonly class IntraClassDuplicateToolController

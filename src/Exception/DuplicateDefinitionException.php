@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * A #[McpTool]/#[McpResource]-attributed method claims a name/URI another
  * already-registered method claims too. Thrown by McpRegistry::register()
- * before either definition is added to the registry — the visible tool/
+ * before either definition is added to the registry. The visible tool/
  * resource surface an agent sees must never depend on which of the two
  * conflicting methods happened to be discovered first, so this is always
  * a hard failure, never a silent shadow.

@@ -11,11 +11,11 @@ use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\StdioLoop;
 
 /**
- * `kinetis mcp:serve` — the stdio transport, how Claude Code, Codex and
+ * `kinetis mcp:serve`: the stdio transport, how Claude Code, Codex and
  * other local MCP clients launch a server as a subprocess.
  *
  * The server resolves from the container, where this package's own
- * bootstrap bound it — discovery runs once, on that first resolution, and
+ * bootstrap bound it; discovery runs once, on that first resolution, and
  * both this command and the /mcp route share the identical binding. The
  * command's own scope stays what the dispatcher falls back to; every
  * message gets a fresh scope of its own, created by

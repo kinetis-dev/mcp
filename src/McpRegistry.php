@@ -19,31 +19,31 @@ use ReflectionMethod;
 
 /**
  * Reflects a class for #[McpTool]/#[McpResource] methods the same way
- * Router reflects a controller for #[Get]/#[Post] — registration builds
+ * Router reflects a controller for #[Get]/#[Post]; registration builds
  * the definitions once; McpServer reads them per request.
  *
  * A tool name and a resource URI are each globally unique across every
- * registered class — the public MCP surface an agent sees must never
+ * registered class; the public MCP surface an agent sees must never
  * depend on which of two conflicting classes happened to be discovered
  * first (a real correctness and security problem: the schema `tools/list`
  * advertises for a name has to be the schema `tools/call` actually
  * invokes for it). register() is idempotent per class, tracked via
  * $registeredClasses the same way EventListenerRegistry::register()
  * already is: a class already registered is a safe no-op on a second
- * call — direct repeated registration and McpDiscovery's own two-pass
+ * call; direct repeated registration and McpDiscovery's own two-pass
  * scan (project root plus the framework segment, which can both surface
  * the same class) both rely on this rather than needing their own
- * deduplication bookkeeping. Registration is also atomic — every
+ * deduplication bookkeeping. Registration is also atomic: every
  * #[McpTool]/#[McpResource] a class declares is checked, against both
  * $tools/$resources and each other, before any of them are appended or
  * the class is marked registered, so a class with one conflicting
  * definition registers none of them, not just the ones checked before
- * the conflict was found — and, since the class is never marked
+ * the conflict was found, and, since the class is never marked
  * registered on a failed attempt, retrying register() on the same
  * still-conflicting class throws again, every time, rather than
  * silently becoming a no-op or leaving a partial registration behind.
  *
- * Implements `CacheableDiscoveryInterface` — declared as this package's
+ * Implements `CacheableDiscoveryInterface`, declared as this package's
  * `extra.kinetis` `discovery` class, so the framework itself compiles,
  * caches, and binds an instance of this class before `PackageBootstrap`
  * ever runs. `compile()` is the live-discovery path `McpDiscovery::discover()`
@@ -116,7 +116,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
         // found here is checked against genuinely different, already-
         // registered classes (via $this->tools/$this->resources) and
         // against each other (an intra-class conflict, two of this
-        // class's own methods claiming the same name/URI) in one pass —
+        // class's own methods claiming the same name/URI) in one pass;
         // nothing below can be a harmless re-registration of an already-
         // accepted definition, since that case already returned above.
         self::assertNoToolNameConflicts($pendingTools, $this->tools);
@@ -206,7 +206,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
     }
 
     /**
-     * The `CacheableDiscoveryInterface` half of the compile path —
+     * The `CacheableDiscoveryInterface` half of the compile path;
      * `fromArray()` below already satisfies the other half.
      */
     #[\Override]
@@ -216,25 +216,25 @@ final class McpRegistry implements CacheableDiscoveryInterface
     }
 
     /**
-     * Dumps every registered tool/resource's fields verbatim — all already
+     * Dumps every registered tool/resource's fields verbatim, all already
      * plain scalars/arrays, so nothing here needs reflection to reverse.
-     * Used by Kinetis\Cache\Compiler, and — since McpRegistry is this
-     * package's own CacheableDiscoveryInterface class — by
+     * Used by Kinetis\Cache\Compiler, and (since McpRegistry is this
+     * package's own CacheableDiscoveryInterface class) by
      * Kinetis\Cache\PluginDiscovery/CacheStore too, which write the
      * result through var_export().
      *
      * `inputSchema` is the one field that cannot be dumped as it
      * stands. JSON Schema distinguishes the empty object `{}` from the
      * empty array `[]`, and a PHP array expresses only one of the two:
-     * JsonSchema spells `{}` as a live `stdClass` — forParameters()'s
+     * JsonSchema spells `{}` as a live `stdClass` (forParameters()'s
      * `properties` for a class or tool with no parameters, and
-     * schemaForScalar()'s whole schema for a `mixed`-typed argument —
+     * schemaForScalar()'s whole schema for a `mixed`-typed argument)
      * while `required` is an ordinary empty PHP array that has to stay
      * an array. A compiled artifact carries
      * plain data only: CacheStore::assertExportable() refuses an object
      * anywhere in a section before it is written, so a live stdClass
      * never reaches disk. The artifact therefore carries the schema as
-     * `inputSchemaJson`, its own JSON text — a string is plain data,
+     * `inputSchemaJson`, its own JSON text; a string is plain data,
      * and JSON is the notation that tells the two empties apart, so the
      * artifact holds one field with nothing alongside it to disagree
      * with. fromArray()'s decodeSchema() reads it back.
@@ -292,8 +292,8 @@ final class McpRegistry implements CacheableDiscoveryInterface
      * `tools/list` response itself, without that flag, so the same
      * bound goes out as `1`.
      *
-     * A schema that cannot be encoded — a description holding bytes
-     * that are not valid UTF-8 — fails the build with json_encode()'s
+     * A schema that cannot be encoded (a description holding bytes
+     * that are not valid UTF-8) fails the build with json_encode()'s
      * own JsonException rather than reaching disk degraded.
      *
      * @param array<string, mixed> $schema
@@ -306,26 +306,26 @@ final class McpRegistry implements CacheableDiscoveryInterface
 
     /**
      * Reconstructs a McpRegistry from toArray()'s output with zero
-     * reflection — the compiled-cache load path's counterpart to
+     * reflection, the compiled-cache load path's counterpart to
      * register(). Validates every tool/resource entry's own required
-     * fields via `Kinetis\Cache\Exception\ArtifactValidation` — the same
+     * fields via `Kinetis\Cache\Exception\ArtifactValidation` (the same
      * discipline `Kinetis\Cache\HttpCache`/`CommandCache::fromArray()`
-     * apply to their own compiled entries — throwing
+     * apply to their own compiled entries), throwing
      * `Kinetis\Cache\Exception\InvalidCacheArtifactException` for
      * anything missing or wrong-typed, satisfying this class's own
      * `CacheableDiscoveryInterface::fromArray()` contract.
      * `inputSchemaJson` is validated as a string that decodes into a
-     * JSON document this class can hold — see decodeSchema() — and no
+     * JSON document this class can hold (see decodeSchema()) and no
      * further: the schema's own deeply recursive JSON-Schema vocabulary
      * is never re-validated here, the same "don't re-derive an owning
      * abstraction's own shape rules" scope `HttpCache::fromArray()`
      * applies to `httpBindingPlans`/`hydrationPlans`. Also re-checks
      * the same tool-name/resource-URI uniqueness invariant register()
-     * enforces live — `toArray()` itself never produces a colliding pair, but a
+     * enforces live; `toArray()` itself never produces a colliding pair, but a
      * hand-edited or otherwise corrupt compiled artifact could, and this
      * must reject that rather than silently preserve whichever entry
      * happened to be listed first
-     * — the exact ambiguity register()'s own atomicity exists to prevent.
+     * (the exact ambiguity register()'s own atomicity exists to prevent.
      * Every controllerClass encountered also marks that class registered
      * ($registeredClasses), so a later live register() call for a class
      * already present in the loaded artifact is the same safe no-op it
@@ -404,7 +404,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
     }
 
     /**
-     * Rebuilds a live schema from the artifact's JSON text —
+     * Rebuilds a live schema from the artifact's JSON text:
      * encodeSchema()'s inverse, and the whole of what `inputSchemaJson`
      * is validated for.
      *
@@ -417,16 +417,16 @@ final class McpRegistry implements CacheableDiscoveryInterface
      * disagree with.
      *
      * normalizeDecodedNode() then restores the shape the live
-     * JsonSchema path builds — a JSON object's members as a keyed PHP
+     * JsonSchema path builds (a JSON object's members as a keyed PHP
      * array, an empty JSON object as the `stdClass` PHP has no other
-     * way to hold, a JSON array as a PHP list — so a tool loaded from
+     * way to hold, a JSON array as a PHP list), so a tool loaded from
      * the cache and one just discovered are the same value.
      *
      * Three things make the text unusable, and each rejects the whole
      * artifact as InvalidCacheArtifactException so the framework's
      * cache loaders fall back to live discovery and recompile rather
-     * than letting `tools/list` advertise — and `tools/call` validate
-     * against — a schema the application never declared: text that is
+     * than letting `tools/list` advertise (and `tools/call` validate
+     * against) a schema the application never declared: text that is
      * not valid JSON, a document whose root is not a JSON object (every
      * tool input schema is one), and the numeric member name
      * normalizeDecodedObject() refuses.
@@ -472,7 +472,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
 
             // The empty object is the one node a PHP array cannot
             // express, so it stays the live object JsonSchema itself
-            // produces for it — see forParameters() and
+            // produces for it; see forParameters() and
             // schemaForScalar().
             return $members === [] ? $node : self::normalizeDecodedObject($members);
         }

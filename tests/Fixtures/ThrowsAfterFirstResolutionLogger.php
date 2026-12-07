@@ -10,16 +10,16 @@ use RuntimeException;
 
 /**
  * An AppScope::bind(LoggerInterface::class, ...) factory that succeeds
- * $succeeds times — for whatever eagerly resolves LoggerInterface ahead
- * of the call under test (ExceptionHandlerMiddleware's own construction)
- * — and throws on every resolution after that, proving a disposal-failure log call
+ * $succeeds times (for whatever eagerly resolves LoggerInterface ahead
+ * of the call under test, ExceptionHandlerMiddleware's own construction)
+ * and throws on every resolution after that, proving a disposal-failure log call
  * surviving needs more than SafeLogger::log()'s own containment: the
  * *resolution* itself (SafeLogger::logFrom(), not log()) has to be
  * covered too, since a real AppScope binding can throw on a later call
  * even when earlier ones for the identical id succeeded.
  *
  * Must be registered with `$app->bind(LoggerInterface::class, $this, shared:
- * false)` — shared caching would let the first successful resolution's
+ * false)`; shared caching would let the first successful resolution's
  * instance answer every later call too, never reaching a later
  * invocation of this class at all.
  */

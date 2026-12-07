@@ -18,11 +18,11 @@ use Throwable;
 use ReflectionNamedType;
 
 /**
- * Resolves a tool/resource method's parameters and invokes it — the MCP
+ * Resolves a tool/resource method's parameters and invokes it, the MCP
  * analogue of Kinetis\Http\Dispatcher. Simpler than the HTTP version
  * because there's no #[Body]/#[Query]/path-parameter distinction to make:
  * an MCP tool call's arguments are always one flat named object, so every
- * parameter is resolved from it the same way — except a ProgressReporter-
+ * parameter is resolved from it the same way, except a ProgressReporter-
  * typed parameter, which is always injected directly rather than looked up
  * in the arguments object.
  *
@@ -30,8 +30,8 @@ use ReflectionNamedType;
  * client-facing parameter of the method, and one that does not is a
  * violation on its own path rather than a silently discarded key. The
  * injected ProgressReporter parameter is never one of those names. Every
- * argument failure a call has — unknown, missing, wrong-typed, or refused
- * by a rule — is collected and reported together, so an agent correcting a
+ * argument failure a call has (unknown, missing, wrong-typed, or refused
+ * by a rule) is collected and reported together, so an agent correcting a
  * call sees all of it at once. A resource has no client argument object,
  * and an already-constructed DTO instance handed straight to a parameter
  * has no member map to close.
@@ -45,7 +45,7 @@ use ReflectionNamedType;
  * bind as mixed what registration would not admit.
  *
  * A tool call's arguments arrive as one decoded JSON object, so every
- * value they carry is written in InputSource::Json — the same vocabulary
+ * value they carry is written in InputSource::Json, the same vocabulary
  * an HTTP JSON body is written in, and the one the tool's own published
  * inputSchema promises.
  *
@@ -75,7 +75,7 @@ final class McpDispatcher
 
     /**
      * $scope, when given, is the per-message scope the transport created
-     * for this one call — the controller and its dependencies resolve
+     * for this one call; the controller and its dependencies resolve
      * from it instead of the constructor's container, which is how a
      * tool injecting RequestScope receives the live scope of its own
      * call rather than a disconnected autowired one. Omitted, the
@@ -111,7 +111,7 @@ final class McpDispatcher
     }
 
     /**
-     * $scope — see callTool().
+     * $scope: see callTool().
      */
     public function readResource(ResourceDefinition $resource, ?ContainerInterface $scope = null): mixed
     {
@@ -136,7 +136,7 @@ final class McpDispatcher
      * live per-call fallback above, whenever no compiled plan exists for
      * this tool/resource.
      *
-     * A composite type — an intersection, or any union — is refused here in
+     * A composite type (an intersection, or any union) is refused here in
      * the same vocabulary McpRegistry's schema generation refuses it in: a
      * tool argument is one flat value with one wire shape, and a plan
      * binding it would otherwise treat it as mixed, so the two derivation
@@ -187,7 +187,7 @@ final class McpDispatcher
                 'defaultValue' => $hasDefault ? $parameter->getDefaultValue() : null,
                 // An untyped parameter accepts anything, null included.
                 'allowsNull' => $type === null || $type->allowsNull(),
-                // Only meaningful for a scalar or object-map argument —
+                // Only meaningful for a scalar or object-map argument;
                 // a DTO-typed one carries its own fields' rules inside
                 // its hydration plan, exactly as an HTTP #[Body]
                 // parameter does.
@@ -199,7 +199,7 @@ final class McpDispatcher
     }
 
     /**
-     * The one resolution algorithm both the live and compiled paths share —
+     * The one resolution algorithm both the live and compiled paths share;
      * the only difference between them is how $plan was obtained.
      *
      * @param list<McpBindingPlanParameter> $plan
@@ -218,7 +218,7 @@ final class McpDispatcher
 
             if ($param['isProgressReporter']) {
                 // Injected by the server, so it is not a name the client
-                // may send — and never counted as one when the arguments
+                // may send, and never counted as one when the arguments
                 // object is closed below.
                 $resolved[$name] = $progress ?? new ProgressReporter(null);
                 continue;
@@ -255,7 +255,7 @@ final class McpDispatcher
         // `additionalProperties: false`, and an argument the method has no
         // parameter for is one the agent believes it is passing and the
         // tool will never read. Reported in the call's own order, after
-        // the parameters' own failures, and in the same envelope — one
+        // the parameters' own failures, and in the same envelope: one
         // response tells an agent everything it got wrong, rather than
         // one mistake per round trip.
         foreach (array_keys($arguments) as $name) {
@@ -277,7 +277,7 @@ final class McpDispatcher
      * handling, the declared-type check, the cast and the parameter's
      * own constraint attributes are the same code producing the same
      * violations, so a wrong-shaped argument carries the identical path,
-     * code and message it would carry over HTTP — and a
+     * code and message it would carry over HTTP, and a
      * #[GreaterThan]/#[In] a tool's inputSchema publishes is a rule the
      * call is actually checked against. An #[ObjectMap] argument enters
      * Hydrator::resolveObjectMap() instead, the path a #[Body] DTO's
@@ -321,8 +321,8 @@ final class McpDispatcher
                 return $value;
             }
 
-            // A DTO-typed tool argument's own real value — a genuine JSON
-            // object — arrives marked as a JsonObject once McpServer's own
+            // A DTO-typed tool argument's own real value (a genuine JSON
+            // object) arrives marked as a JsonObject once McpServer's own
             // JsonTree::convert() step is in the picture (see its own
             // docblock); unwrapped here so the existing is_array()
             // recursion below still applies unchanged.

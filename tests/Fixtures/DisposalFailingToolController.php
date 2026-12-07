@@ -9,15 +9,15 @@ use Kinetis\Mcp\Attributes\McpTool;
 use RuntimeException;
 
 /**
- * Succeeds, but registers two onDispose callbacks on its own scope — the
- * first always throws, the second records that it ran — proving the
+ * Succeeds, but registers two onDispose callbacks on its own scope (the
+ * first always throws, the second records that it ran), proving the
  * stdio/streamed-HTTP transports' own disposal containment composes with
  * RequestScope::dispose()'s existing "every callback runs, even after an
  * earlier one throws" guarantee, not just that the first callback's
  * failure alone is contained. RequestScope is constructor-injected, not
  * a method parameter: McpDispatcher::resolveArguments() treats every
  * #[McpTool] method parameter as a flat MCP tool argument (save for the
- * one ProgressReporter special case) — the controller itself is what's
+ * one ProgressReporter special case); the controller itself is what's
  * resolved through the per-message scope, per McpDispatcher::
  * callTool()'s own docblock.
  */

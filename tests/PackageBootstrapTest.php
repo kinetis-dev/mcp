@@ -17,7 +17,7 @@ final class PackageBootstrapTest extends TestCase
 {
     public function test_the_bound_server_uses_whatever_mcp_registry_is_already_bound(): void
     {
-        // McpRegistry is never discovered here — this proves PackageBootstrap
+        // McpRegistry is never discovered here; this proves PackageBootstrap
         // genuinely resolves it from the container (the framework's own
         // PluginDiscovery::bindInstances() call, in real use) rather than
         // rediscovering it itself.

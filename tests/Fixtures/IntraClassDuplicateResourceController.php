@@ -8,7 +8,7 @@ use Kinetis\Mcp\Attributes\McpResource;
 
 /**
  * Two different methods on the same class both claim the same resource
- * URI — a conflict register() must catch within a single call, not
+ * URI, a conflict register() must catch within a single call, not
  * only across two separate ones.
  */
 final readonly class IntraClassDuplicateResourceController

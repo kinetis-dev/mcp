@@ -12,7 +12,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * Publishes an arbitrary object on the request's scope, the way any
- * middleware registers something for the handler behind it to inject —
+ * middleware registers something for the handler behind it to inject:
  * a resolved tenant, a feature-flag set, a per-request clock.
  */
 final readonly class PublishesRequestNoteMiddleware implements MiddlewareInterface

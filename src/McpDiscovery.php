@@ -7,8 +7,8 @@ namespace Kinetis\Mcp;
 use Kinetis\Cache\DiscoveryContext;
 
 /**
- * Builds a McpRegistry from every class found in a project — no
- * namespace/directory convention required — plus every class found under
+ * Builds a McpRegistry from every class found in a project (no
+ * namespace/directory convention required), plus every class found under
  * Kinetis\Mcp specifically, rather than requiring an explicit mcp.php
  * registration file. Kinetis\Mcp holds framework internals (McpServer,
  * McpDispatcher, the attribute classes, ...); registering one of those
@@ -17,7 +17,7 @@ use Kinetis\Cache\DiscoveryContext;
  *
  * $paths restricts the project-wide scan to one or more sub-paths
  * (relative to each PSR-4 base directory) instead of scanning the whole
- * project — for an application large enough to want a bounded scan.
+ * project, for an application large enough to want a bounded scan.
  * Falls back to the MCP_DISCOVERY_PATHS environment variable
  * (comma-separated) when not passed explicitly, so a project can commit
  * this restriction without every call site needing to know about it.
@@ -36,7 +36,7 @@ final class McpDiscovery
         // repository, a class under Kinetis\Mcp can surface from both
         // projectClasses() and frameworkClasses(), and
         // without this it would be reflected twice in the same discover()
-        // call. Correctness never depends on this set — McpRegistry::register()
+        // call. Correctness never depends on this set; McpRegistry::register()
         // is idempotent per class on its own (a class already registered is
         // a safe no-op), so a duplicate class surfacing from two passes
         // would be harmless even without this optimization.

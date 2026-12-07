@@ -11,7 +11,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * Records its own class name into a shared, static log every time
- * process() runs, then delegates — lets tests assert the exact order a
+ * process() runs, then delegates. It lets tests assert the exact order a
  * pipeline actually ran in. Subclassed so each recorded identity is
  * distinguishable without a constructor argument.
  */

@@ -9,7 +9,7 @@ use Kinetis\Validation\Constraints\GreaterThan;
 use Kinetis\Validation\Constraints\In;
 
 /**
- * A tool whose scalar arguments carry constraint attributes — the same
+ * A tool whose scalar arguments carry constraint attributes, the same
  * ones an HTTP #[Query] parameter takes. Their keywords already appear
  * in the tool's published inputSchema, so the call has to be checked
  * against them too.

@@ -10,8 +10,8 @@ use Kinetis\Mcp\ProgressReporter;
 /**
  * Same shape as ProgressReportingController's own count_to_three, plus a
  * static handoff (NotificationExecutionRecorder) so a test can confirm
- * this genuinely ran even when the call that invoked it — a tools/call
- * notification, with no id — produces no response to inspect.
+ * this genuinely ran even when the call that invoked it (a tools/call
+ * notification, with no id) produces no response to inspect.
  */
 final readonly class ProgressNotificationToolController
 {

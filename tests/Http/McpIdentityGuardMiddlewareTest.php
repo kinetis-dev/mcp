@@ -135,7 +135,7 @@ final class McpIdentityGuardMiddlewareTest extends TestCase
     }
 
     /**
-     * The framework's own error shape and nothing else — no JSON-RPC
+     * The framework's own error shape and nothing else: no JSON-RPC
      * envelope (nothing was dispatched to produce one), no challenge
      * naming an authentication scheme this guard knows nothing about,
      * and no detail distinguishing a missing identity from a closed
@@ -229,7 +229,7 @@ final class McpIdentityGuardMiddlewareTest extends TestCase
 
     /**
      * `Config::bool()` refuses a value it cannot recognize, rather than
-     * letting an unrecognized one read as `false` — which here would be
+     * letting an unrecognized one read as `false`, which here would be
      * the closed default, but only by accident of which way the
      * unparseable value happened to fall.
      */
@@ -275,7 +275,7 @@ final class McpIdentityGuardMiddlewareTest extends TestCase
 
     /**
      * Live discovery, against this package's own `src/` reached the way
-     * an installed package is — the fixture project declares
+     * an installed package is; the fixture project declares
      * `kinetis/mcp` in its `vendor/composer/installed.json` and
      * contributes one authentication middleware of its own at the
      * attribute's default priority.

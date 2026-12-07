@@ -11,7 +11,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * The inner handler for a middleware test whose whole point is that the
- * middleware never delegates — reaching this is the failure.
+ * middleware never delegates; reaching this is the failure.
  */
 final readonly class UnreachableRequestHandler implements RequestHandlerInterface
 {

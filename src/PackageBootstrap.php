@@ -21,7 +21,7 @@ use RuntimeException;
  * root) and `kinetis mcp:serve` resolve one shared server with nothing to
  * register. Installing the package is the whole setup.
  *
- * {@see McpRegistry} is not discovered here at all — it is declared as
+ * {@see McpRegistry} is not discovered here at all; it is declared as
  * this package's own `extra.kinetis` `discovery` class instead, so the
  * framework compiles, caches and binds it before this method ever runs
  * (see `Kinetis\Cache\PluginDiscovery`). This factory assembles the

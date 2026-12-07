@@ -28,7 +28,7 @@ use stdClass;
  * resources.
  *
  * Driven through the server rather than called directly, because the
- * claims worth proving are about what a client receives — including the
+ * claims worth proving are about what a client receives, including the
  * argument provenance the two layers have to preserve between them.
  */
 final class KinetisMcpApplicationTest extends TestCase

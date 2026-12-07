@@ -8,7 +8,7 @@ use Kinetis\Mcp\Attributes\McpResource;
 
 /**
  * Declares a resource URI AccountController already claims, from a
- * genuinely different class/method — the cross-class conflict
+ * genuinely different class/method: the cross-class conflict
  * McpRegistry::register() must reject.
  */
 final readonly class DuplicateResourceUriController

@@ -25,7 +25,7 @@ use Throwable;
  * package's attribute registry and validating dispatcher, published as the
  * tools and resources that server serves.
  *
- * $context is the per-message container the caller created — a
+ * $context is the per-message container the caller created: a
  * RequestScope from {@see ScopedMessageHandler} over stdio, the request's
  * own scope over HTTP. It is passed on to McpDispatcher so a tool resolves
  * its controller and dependencies from the scope of its own call; anything
@@ -41,7 +41,7 @@ use Throwable;
  * result with `isError: true` or, for a read, as a generic protocol error.
  * A failed validation keeps its real violations, which is the argument
  * feedback an agent retries on. Any other exception gets a fixed message and
- * the real exception goes to the logger — its text can carry SQL, a path
+ * the real exception goes to the logger; its text can carry SQL, a path
  * or a credential, the same client-facing/logged split
  * ExceptionHandlerMiddleware applies to an HTTP 500.
  */
@@ -157,7 +157,7 @@ final readonly class KinetisMcpApplication implements McpApplication
 
     /**
      * The argument feedback a failed validation becomes, as the text of an
-     * error result: `{"errors": [...]}`, the failure's own violations — the
+     * error result: `{"errors": [...]}`, the failure's own violations, the
      * same ordered path/code/message/parameters objects the HTTP renderer
      * puts in its problem document, not that document itself, which
      * describes a response a tool caller never receives. Substituting
@@ -218,7 +218,7 @@ final readonly class KinetisMcpApplication implements McpApplication
         try {
             $this->logger->error($message, $context);
         } catch (Throwable) {
-            // Discarded deliberately — see this method's own docblock.
+            // Discarded deliberately; see this method's own docblock.
         }
     }
 }

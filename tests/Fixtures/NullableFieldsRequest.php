@@ -8,7 +8,7 @@ use Kinetis\Validation\ListOf;
 
 /**
  * The MCP-side equivalent of the framework package's own
- * NullableFieldsRequest — the identical four nullable-field shapes
+ * NullableFieldsRequest: the identical four nullable-field shapes
  * KINETIS-75 covers, so tools/list's generated inputSchema and a real
  * tools/call can be checked the same way HTTP's OpenAPI document and
  * Dispatcher already are.

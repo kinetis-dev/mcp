@@ -75,7 +75,7 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * Without McpController registered there is no /mcp at all — the
+     * Without McpController registered there is no /mcp at all; the
      * endpoint exists exactly when this package's controller is
      * discovered, and nowhere in Kernel otherwise.
      */
@@ -155,12 +155,12 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * A well-formed, oversized JSON-RPC body — McpController::serve()
+     * A well-formed, oversized JSON-RPC body. McpController::serve()
      * itself never gets far enough to answer "Parse error." for this one.
      * RequestBodyMiddleware stages and counts the body before any handler
      * runs, so this is a 413 before the server ever sees a decoded
      * message. No Content-Length header at all, so the declared-header
-     * check cannot catch it either — only the staged byte count can.
+     * check cannot catch it either; only the staged byte count can.
      */
     public function test_an_oversized_mcp_body_with_no_content_length_is_rejected_with_413(): void
     {
@@ -181,7 +181,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * The same oversized body, this time with a Content-Length header that
-     * understates the real size below the configured cap — the
+     * understates the real size below the configured cap; the
      * declared-header check alone would pass this through, so only the
      * actual-bytes-read backstop closes it.
      */
@@ -209,7 +209,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * The control: a genuinely small, well-formed request under the same
-     * configured cap must still be processed normally — the cap closes a
+     * configured cap must still be processed normally; the cap closes a
      * real gap without breaking the endpoint for anyone who fits under it.
      */
     public function test_a_small_mcp_body_under_the_configured_limit_is_processed_normally(): void
@@ -217,7 +217,7 @@ final class McpControllerTest extends TestCase
         $kernel = $this->mcpEnabledKernel(config: ['MAX_BODY_SIZE' => '500']);
 
         $request = $this->mcpRequest(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list']);
-        // getSize(), never (string) — the latter reads (and leaves
+        // getSize(), never (string); the latter reads (and leaves
         // consumed) the same PSR-7 stream the kernel is about to read from
         // itself.
         self::assertLessThanOrEqual(500, $request->getBody()->getSize());
@@ -233,7 +233,7 @@ final class McpControllerTest extends TestCase
      * A middleware that inspected the staged body leaves its cursor at the
      * end, where `getContents()` answers with an empty string. The
      * controller reads the replayable full representation instead, so the
-     * whole envelope — arguments included — still reaches the tool.
+     * whole envelope, arguments included, still reaches the tool.
      */
     public function test_the_whole_envelope_reaches_the_tool_after_a_middleware_read_the_body(): void
     {
@@ -329,7 +329,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * The `mcp` group is route middleware, which runs inside the global
-     * pipeline rather than instead of it — global concerns keep wrapping
+     * pipeline rather than instead of it; global concerns keep wrapping
      * /mcp like any other route.
      */
     public function test_the_mcp_group_runs_inside_the_global_pipeline_not_instead_of_it(): void
@@ -589,7 +589,7 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * Batching is not part of this revision — a top-level JSON array must
+     * Batching is not part of this revision; a top-level JSON array must
      * be rejected the same way as any other malformed envelope, never
      * turned into the 202/no-body response a genuine notification gets.
      */
@@ -615,14 +615,14 @@ final class McpControllerTest extends TestCase
 
     /**
      * A structurally invalid body is rejected before the header check ever
-     * runs, even when the header would also fail — reporting the header
+     * runs, even when the header would also fail; reporting the header
      * would wrongly imply the body was an otherwise well-formed request.
      */
     public function test_structural_validation_runs_before_the_protocol_version_check(): void
     {
         $kernel = $this->emptyMcpKernel();
 
-        // No "jsonrpc" member at all — structurally invalid.
+        // No "jsonrpc" member at all: structurally invalid.
         $request = new ServerRequest('POST', '/mcp', body: json_encode(['id' => 1, 'method' => 'tools/list']))
             ->withHeader('MCP-Protocol-Version', 'not-even-close');
 
@@ -693,7 +693,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * A progressToken present but of the wrong type must never open an SSE
-     * stream — the server rejects it once dispatched, and by then a
+     * stream; the server rejects it once dispatched, and by then a
      * streamed response would already be committed to text/event-stream.
      */
     public function test_a_malformed_progress_token_gets_an_ordinary_json_error_not_a_stream(): void
@@ -713,7 +713,7 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * A tools/call *notification* — no `id` at all — never opens a stream
+     * A tools/call *notification* (no `id` at all) never opens a stream
      * and never runs the tool: there is no response to carry a result or
      * an error to, and every notification this revision defines asks this
      * server for nothing.
@@ -764,7 +764,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * Each progress notification is flushed before report() returns, so
-     * the client sees it while the tool is still running — including a
+     * the client sees it while the tool is still running, including a
      * tool that never waits on the event loop.
      */
     public function test_each_progress_notification_is_flushed_before_the_tool_continues(): void
@@ -959,7 +959,7 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * The tool call itself succeeds and returns a real result — but
+     * The tool call itself succeeds and returns a real result, but
      * disposing the request scope behind the stream then fails. That
      * failure must never suppress the already-written final SSE event, and
      * a later dispose callback must still run despite an earlier one
@@ -977,7 +977,7 @@ final class McpControllerTest extends TestCase
 
         $events = $this->emit($response);
 
-        self::assertCount(1, $events, 'exactly one SSE event — the disposal failure must never appear as a second one');
+        self::assertCount(1, $events, 'exactly one SSE event; the disposal failure must never appear as a second one');
         $final = json_decode(substr($events[0], strlen('data: ')), true);
         self::assertSame(1, $final['id']);
         self::assertArrayNotHasKey('error', $final, 'the tool call itself succeeded');
@@ -1009,12 +1009,12 @@ final class McpControllerTest extends TestCase
      * SafeLogger::log($app->get(LoggerInterface::class), ...) is not
      * actually safe on its own: PHP evaluates that get() call before log()
      * is ever entered, so a throwing LoggerInterface binding escapes
-     * uncaught right where the stream lease's own resolution happens —
+     * uncaught right where the stream lease's own resolution happens,
      * suppressing the already-written final event and aborting the stream.
      * This proves it does not.
      *
      * $succeeds: 1 is the number of LoggerInterface resolutions this real
-     * request path makes before the lease's own —
+     * request path makes before the lease's own:
      * ExceptionHandlerMiddleware's construction. If this test starts
      * failing because it never reaches the streamed event at all, that
      * count is the first thing to re-check.
@@ -1045,7 +1045,7 @@ final class McpControllerTest extends TestCase
      * broken or closed output stream would. Proves the real output failure propagates as
      * the primary failure, the request scope behind the stream is still
      * fully disposed (every dispose callback attempted, including a
-     * simultaneous disposal failure — contained and logged separately, not
+     * simultaneous disposal failure, contained and logged separately, not
      * instead), and the one failed write attempt is never retried.
      */
     public function test_an_output_failure_still_disposes_the_scope_and_runs_every_callback(): void
@@ -1064,7 +1064,7 @@ final class McpControllerTest extends TestCase
 
         // PHPUnit's own runner may already have output buffering active,
         // so the level to return to afterward is whatever was active
-        // before this test's own two levels — never a hardcoded number.
+        // before this test's own two levels, never a hardcoded number.
         $baseLevel = ob_get_level();
 
         ob_start();
@@ -1082,7 +1082,7 @@ final class McpControllerTest extends TestCase
             $threw = $e;
         } finally {
             // The throwing handler's own buffer level is left un-popped by
-            // the failed flush — pop every level back down to this test's
+            // the failed flush; pop every level back down to this test's
             // own outer capture regardless of what surfaces, so this test
             // cannot leak buffer state into whatever PHPUnit runs next.
             while (ob_get_level() > $baseLevel + 1) {
@@ -1156,7 +1156,7 @@ final class McpControllerTest extends TestCase
         return $this->kernelFor($app);
     }
 
-    /** The endpoint with an empty registry — protocol tests needing no tools. */
+    /** The endpoint with an empty registry, for protocol tests needing no tools. */
     private function emptyMcpKernel(): Kernel
     {
         $app = new AppScope();
@@ -1306,7 +1306,7 @@ final class McpControllerTest extends TestCase
 
     /**
      * The emitter itself calls ob_flush()/flush() to push each chunk out
-     * immediately — a single ob_start() here would have those calls push
+     * immediately; a single ob_start() here would have those calls push
      * straight to real stdout instead of accumulating. Nesting a second
      * buffer lets the emitter's own flushes land in the outer one, which is
      * then read back.

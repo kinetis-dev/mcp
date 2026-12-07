@@ -14,7 +14,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * An application's own `mcp`-group authentication middleware, joining at
- * the attribute's default priority — the position every consumer gets
+ * the attribute's default priority, the position every consumer gets
  * without naming a number.
  *
  * Registers an identity for a valid credential and delegates without one

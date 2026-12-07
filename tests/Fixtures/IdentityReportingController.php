@@ -9,7 +9,7 @@ use Kinetis\Mcp\Attributes\McpTool;
 use Kinetis\Mcp\ProgressReporter;
 
 /**
- * Reports who the caller is, from a progress-streaming tool — the one
+ * Reports who the caller is, from a progress-streaming tool, the one
  * combination where identity has to cross from the request's scope into
  * the stream's own.
  */

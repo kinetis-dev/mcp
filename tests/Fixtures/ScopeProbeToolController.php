@@ -11,7 +11,7 @@ use Kinetis\Mcp\Attributes\McpTool;
  * Observes the scope its own call runs in, which is the whole point of
  * the per-message lifecycle: the injected RequestScope must be the live
  * scope of this call, not one shared with the previous call. Both
- * dependencies are constructor-injected — a tool's method parameters
+ * dependencies are constructor-injected; a tool's method parameters
  * come from the JSON-RPC arguments object, never the container.
  */
 final readonly class ScopeProbeToolController
@@ -23,7 +23,7 @@ final readonly class ScopeProbeToolController
 
     /**
      * Marks this call's scope and reports whether an earlier call's mark
-     * was still visible — cached instances live exactly as long as their
+     * was still visible; cached instances live exactly as long as their
      * scope, so per-message scopes answer false on every call.
      *
      * @return array{sawEarlierMarker: bool, scopeObjectId: int}
@@ -40,7 +40,7 @@ final readonly class ScopeProbeToolController
 
     /**
      * Registers a dispose hook counting onto the AppScope-held recorder,
-     * so the hook's effect stays observable after the scope is gone —
+     * so the hook's effect stays observable after the scope is gone,
      * and only reaches the shared recorder at all if this scope is
      * connected to the real AppScope rather than a disconnected
      * autowired one.

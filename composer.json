@@ -1,6 +1,6 @@
 {
     "name": "kinetis/mcp",
-    "description": "The Model Context Protocol server for Kinetis — tools and resources declared with attributes and validated like HTTP routes, served over stdio and as an ordinary /mcp route.",
+    "description": "The Model Context Protocol server for Kinetis: tools and resources declared with attributes and validated like HTTP routes, served over stdio and as an ordinary /mcp route.",
     "type": "library",
     "license": "MIT",
     "authors": [
@@ -23,8 +23,8 @@
     "require-dev": {
         "infection/infection": "^0.35.15",
         "kinetis/auth": "dev-main",
-        "phpstan/phpstan": "^2.2.8",
-        "phpunit/phpunit": "^13.3.3",
+        "phpstan/phpstan": "^2.4.0",
+        "phpunit/phpunit": "^13.5.1",
         "vimeo/psalm": "^7.29.0"
     },
     "autoload": {

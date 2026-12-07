@@ -12,7 +12,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * Authenticates a caller but registers the resolved user under its own
- * concrete class alone, never CurrentUserInterface — the shape that
+ * concrete class alone, never CurrentUserInterface, the shape that
  * publishes nothing portable for a tool or another package to depend on.
  */
 final readonly class PublishesConcreteUserOnlyMiddleware implements MiddlewareInterface

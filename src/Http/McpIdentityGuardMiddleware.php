@@ -17,7 +17,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 /**
  * The `/mcp` endpoint answers `401` unless something upstream in the
  * `mcp` group has published an identity for this request, or the
- * deployment has declared the endpoint public — so network-reachable
+ * deployment has declared the endpoint public, so network-reachable
  * tool and resource execution is closed until an application opens it.
  * {@see McpOriginMiddleware}'s rebinding check answers "may this browser
  * origin connect," a different question from "who is calling."
@@ -28,15 +28,15 @@ use Psr\Http\Server\RequestHandlerInterface;
  *
  * Identity presence is `RequestScope::isRegistered()` on
  * `CurrentUserInterface` alone. `has()`/`get()` would both answer for a
- * class nobody registered — `AppScope` falls back to autowiring any
- * `class_exists()` id — so either would accept a manufactured,
+ * class nobody registered (`AppScope` falls back to autowiring any
+ * `class_exists()` id), so either would accept a manufactured,
  * disconnected object as proof of authentication. The interface is also
  * the whole boundary: a middleware registering only its own concrete
  * user class publishes nothing portable for a tool, this package, or any
  * other consumer to depend on, and does not open the endpoint.
  *
- * `MCP_HTTP_PUBLIC=true` is the one opt-in, read from {@see Config} —
- * the boot-time environment snapshot, not a live `getenv()` — so a value
+ * `MCP_HTTP_PUBLIC=true` is the one opt-in, read from {@see Config}
+ * (the boot-time environment snapshot, not a live `getenv()`), so a value
  * that is not a recognized boolean throws
  * `Kinetis\Config\Exception\InvalidConfigValueException` like any other
  * typed config read, and the endpoint stays closed.

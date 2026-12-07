@@ -40,10 +40,10 @@ use PHPUnit\Framework\TestCase;
 final class McpRegistryTest extends TestCase
 {
     private const string NOT_AN_OBJECT_ROOT_MESSAGE = 'A compiled "McpRegistry tool" artifact has a malformed entry '
-        . '(an "inputSchemaJson" document whose root is not a JSON object) — the cache is stale or corrupt.';
+        . '(an "inputSchemaJson" document whose root is not a JSON object); the cache is stale or corrupt.';
 
     private const string NUMERIC_MEMBER_NAME_MESSAGE = 'A compiled "McpRegistry tool" artifact has a malformed entry '
-        . '(an "inputSchemaJson" object with a numeric member name) — the cache is stale or corrupt.';
+        . '(an "inputSchemaJson" object with a numeric member name); the cache is stale or corrupt.';
 
     public function test_registers_tools_and_resources_from_attributes(): void
     {
@@ -123,8 +123,8 @@ final class McpRegistryTest extends TestCase
     }
 
     /**
-     * The real publish/reload path — var_export() to disk through
-     * CacheStore, then require() back — returning the McpRegistry
+     * The real publish/reload path (var_export() to disk through
+     * CacheStore, then require() back), returning the McpRegistry
      * section exactly as it comes off disk. Every cache round-trip test
      * here goes through this rather than calling toArray()/fromArray()
      * back to back, since write() is what would reject a live object
@@ -205,8 +205,8 @@ final class McpRegistryTest extends TestCase
     /**
      * The same real var_export()/require() cache round trip as the
      * zero-parameter case above, but for a `stdClass` at an arbitrary
-     * nesting depth — a `mixed`-typed tool argument's own whole schema,
-     * not the top-level "properties" key — so the restore walks the
+     * nesting depth (a `mixed`-typed tool argument's own whole schema,
+     * not the top-level "properties" key), so the restore walks the
      * tree rather than one hardcoded key.
      */
     public function test_a_mixed_typed_arguments_empty_schema_object_survives_a_real_var_export_cache_round_trip(): void
@@ -225,7 +225,7 @@ final class McpRegistryTest extends TestCase
         self::assertInstanceOf(\stdClass::class, $reloadedNote);
         self::assertSame('{}', json_encode($reloadedNote, JSON_THROW_ON_ERROR));
 
-        // A populated sibling map came back a map — every node is
+        // A populated sibling map came back a map; every node is
         // restored from its own JSON type, not from a rule about where
         // it sits.
         self::assertSame(['type' => 'array'], $reloadedTool->inputSchema['properties']['tags']);
@@ -272,9 +272,9 @@ final class McpRegistryTest extends TestCase
     }
 
     /**
-     * Schema values the stored JSON has to escape — `#[In]` choices
+     * Schema values the stored JSON has to escape (`#[In]` choices
      * carrying a quote, a backslash, a line break and non-ASCII
-     * characters — come back through the real cache round trip byte for
+     * characters) come back through the real cache round trip byte for
      * byte, and a float-valued `#[GreaterThan]` bound comes back a float
      * rather than an int.
      */
@@ -315,8 +315,8 @@ final class McpRegistryTest extends TestCase
     }
 
     /**
-     * A tool method parameter may not declare a union — including the
-     * `T|Absent` presence union a DTO constructor field may — because a
+     * A tool method parameter may not declare a union (including the
+     * `T|Absent` presence union a DTO constructor field may) because a
      * tool's arguments are one flat object with no DTO to own the
      * distinction and no truthful schema to publish for it. Refused at
      * registration, so the tool is never advertised.
@@ -409,7 +409,7 @@ final class McpRegistryTest extends TestCase
     /**
      * fromArray()'s CacheableDiscoveryInterface contract requires
      * throwing something implementing CacheArtifactExceptionInterface
-     * for malformed data — verified directly against real, malformed
+     * for malformed data, verified directly against real, malformed
      * shapes, not assumed from the interface's own docblock alone.
      */
     public function test_from_array_rejects_a_missing_top_level_field(): void
@@ -440,7 +440,7 @@ final class McpRegistryTest extends TestCase
     }
 
     /**
-     * Every required field present, plus one unexpected extra key — the
+     * Every required field present, plus one unexpected extra key; the
      * exactKeys() check exists specifically to catch this, since
      * reading each field individually afterward would otherwise let a
      * stray/corrupt key through silently.
@@ -449,7 +449,7 @@ final class McpRegistryTest extends TestCase
     {
         $this->expectException(InvalidCacheArtifactException::class);
         $this->expectExceptionMessage(
-            'A compiled "McpRegistry tool" artifact has a malformed entry (an unexpected or missing field) — the cache is stale or corrupt.',
+            'A compiled "McpRegistry tool" artifact has a malformed entry (an unexpected or missing field); the cache is stale or corrupt.',
         );
 
         McpRegistry::fromArray([
@@ -469,7 +469,7 @@ final class McpRegistryTest extends TestCase
     {
         $this->expectException(InvalidCacheArtifactException::class);
         $this->expectExceptionMessage(
-            'A compiled "McpRegistry resource" artifact has a malformed entry (an unexpected or missing field) — the cache is stale or corrupt.',
+            'A compiled "McpRegistry resource" artifact has a malformed entry (an unexpected or missing field); the cache is stale or corrupt.',
         );
 
         McpRegistry::fromArray([
@@ -488,7 +488,7 @@ final class McpRegistryTest extends TestCase
 
     // KINETIS-77: `inputSchemaJson` is a tool's whole schema as JSON
     // text, and fromArray() has to refuse anything it cannot read back
-    // as the schema encodeSchema() wrote — a hand-edited, truncated or
+    // as the schema encodeSchema() wrote: a hand-edited, truncated or
     // otherwise corrupt compiled cache file, never something toArray()
     // could produce. McpRegistry::decodeSchema()'s own docblock states
     // the contract; these tests drive real artifacts through
@@ -512,7 +512,7 @@ final class McpRegistryTest extends TestCase
     }
 
     /**
-     * A document cut short — the realistic way a compiled file goes
+     * A document cut short, the realistic way a compiled file goes
      * bad, from a partial write or a truncated copy.
      */
     public function test_from_array_rejects_an_input_schema_that_is_not_valid_json(): void
@@ -520,7 +520,7 @@ final class McpRegistryTest extends TestCase
         $this->expectException(InvalidCacheArtifactException::class);
         $this->expectExceptionMessage(
             'A compiled "McpRegistry tool" artifact has a malformed entry (an "inputSchemaJson" value that is not '
-                . 'valid JSON) — the cache is stale or corrupt.',
+                . 'valid JSON); the cache is stale or corrupt.',
         );
 
         McpRegistry::fromArray(self::artifactWithSchemaJson('{"type":"object","properties":{"userId":{"type":"int'));
@@ -530,7 +530,7 @@ final class McpRegistryTest extends TestCase
      * Every JSON document whose root is not an object: an empty array,
      * a populated array, a string, null, a number, a boolean. A tool
      * input schema is a JSON object, so each of these describes
-     * something this class never stored — and the empty-array root
+     * something this class never stored, and the empty-array root
      * matters most, since that is the value an artifact would carry if
      * the schema's own type had been lost on the way out.
      */
@@ -550,8 +550,8 @@ final class McpRegistryTest extends TestCase
      * The one object shape a PHP array cannot hold apart from a list:
      * members named by the consecutive indices a JSON array would have,
      * which json_decode() returns as integer array keys and which would
-     * re-encode as `["userId"]`. encodeSchema() cannot write it — a PHP
-     * list is what becomes a JSON array to begin with — so it is
+     * re-encode as `["userId"]`. encodeSchema() cannot write it (a PHP
+     * list is what becomes a JSON array to begin with), so it is
      * refused rather than silently re-typed on the next compile.
      */
     public function test_from_array_rejects_a_schema_object_named_by_array_indices(): void
@@ -564,7 +564,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * The same check reaches any depth, and any member name PHP reads
-     * as a number — not only a run of them starting at zero.
+     * as a number, not only a run of them starting at zero.
      */
     public function test_from_array_rejects_a_nested_schema_object_with_a_numeric_member_name(): void
     {
@@ -578,7 +578,7 @@ final class McpRegistryTest extends TestCase
     {
         $this->expectException(InvalidCacheArtifactException::class);
         $this->expectExceptionMessage(
-            'A compiled "McpRegistry tool" artifact\'s "inputSchemaJson" field is not a string — the cache is stale '
+            'A compiled "McpRegistry tool" artifact\'s "inputSchemaJson" field is not a string; the cache is stale '
                 . 'or corrupt.',
         );
 
@@ -628,7 +628,7 @@ final class McpRegistryTest extends TestCase
     }
 
     // KINETIS-72: two genuinely different classes/methods must never be
-    // allowed to both claim the same tool name or resource URI — the
+    // allowed to both claim the same tool name or resource URI; the
     // public surface an agent sees must not depend on which one was
     // discovered first.
 
@@ -666,7 +666,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * A cross-class conflict must not leave the previously-registered
-     * definition disturbed either — the whole point is that the FIRST
+     * definition disturbed either; the whole point is that the FIRST
      * one keeps winning cleanly, not that both sides end up damaged.
      */
     public function test_a_rejected_cross_class_conflict_leaves_the_original_definition_intact(): void
@@ -718,7 +718,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * An intra-class conflict must register nothing at all from that
-     * class — not even a method reflected before the conflicting one
+     * class, not even a method reflected before the conflicting one
      * was found.
      */
     public function test_an_intra_class_conflict_registers_neither_method(): void
@@ -737,7 +737,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * A class with one genuinely new definition and one that conflicts
-     * with an already-registered class must add neither — atomicity
+     * with an already-registered class must add neither: atomicity
      * per class, not per method.
      */
     public function test_a_class_with_a_mix_of_new_and_conflicting_tools_registers_neither(): void
@@ -760,7 +760,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * A retried register() call on the same still-conflicting class must
-     * throw again, every time — never silently become a no-op just
+     * throw again, every time, never silently become a no-op just
      * because it was already attempted once.
      */
     public function test_retrying_register_on_a_still_conflicting_class_throws_again(): void
@@ -784,7 +784,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * KINETIS-72: registering the exact same class a second time is a
-     * harmless no-op — direct repeated register() calls must not
+     * harmless no-op: direct repeated register() calls must not
      * duplicate that class's own definitions, and must not be treated
      * as a name/URI conflict against itself.
      */
@@ -831,7 +831,7 @@ final class McpRegistryTest extends TestCase
 
     /**
      * A class already present in a loaded compiled artifact must be a
-     * harmless no-op on a subsequent live register() call — the exact
+     * harmless no-op on a subsequent live register() call, the exact
      * same idempotency guarantee a live-only registration already gets,
      * now also honored across the cache-load boundary.
      */
@@ -881,7 +881,7 @@ final class McpRegistryTest extends TestCase
     /**
      * MCP tool schemas have no components/$ref mechanism to dedupe
      * into (McpRegistry::register() never passes a classSchema callback
-     * to JsonSchema::forParameters()) — a nullable nested DTO stays
+     * to JsonSchema::forParameters()); a nullable nested DTO stays
      * fully inlined, with its own `type` simply widened to include
      * null, unlike the OpenAPI/HTTP case, which dedupes into an
      * anyOf-wrapped $ref.
@@ -914,7 +914,7 @@ final class McpRegistryTest extends TestCase
         self::assertNotContains('optionalItems', $tool->inputSchema['properties']['data']['required']);
     }
 
-    // The supported builtin set — see Hydrator::SUPPORTED_BUILTIN_TYPES —
+    // The supported builtin set (see Hydrator::SUPPORTED_BUILTIN_TYPES),
     // proven through a real tool's own generated inputSchema, not just
     // via JsonSchema::forType() unit calls.
 
@@ -931,7 +931,7 @@ final class McpRegistryTest extends TestCase
         self::assertSame(['type' => 'array'], $properties['items'], 'iterable gets the identical array schema as plain array');
         self::assertEquals((object) [], $properties['note'], 'mixed is the empty schema object, not the empty schema array');
 
-        // tags/items have no default — required; note has one.
+        // tags/items have no default, so they are required; note has one.
         self::assertSame(['tags', 'items'], $tool->inputSchema['required']);
     }
 
@@ -939,7 +939,7 @@ final class McpRegistryTest extends TestCase
      * McpRegistry::register() is a real guaranteed-to-run-before-traffic
      * boundary for MCP specifically because a tool can never be called
      * until it exists in the registry, and register() never partially
-     * commits a class whose schema generation failed — so a tool
+     * commits a class whose schema generation failed, so a tool
      * argument typed outside Hydrator::SUPPORTED_BUILTIN_TYPES is
      * rejected the moment the class is registered (at discovery/boot
      * time), never silently reachable by a real tools/call request.

@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The framework-wide attribute-scope rules (no inheritance, abstracts
- * excluded — see Kinetis\Reflection\AttributeScope) applied to
+ * excluded; see Kinetis\Reflection\AttributeScope) applied to
  * McpRegistry, the same way core's own registries are covered in
  * kinetis/framework.
  */

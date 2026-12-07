@@ -10,7 +10,7 @@ use Kinetis\Mcp\Attributes\McpTool;
 /**
  * Records every invocation into a shared, static log, so a test can
  * assert that a rejected request reached neither the tool nor the
- * resource — an empty log is the observable form of "nothing ran."
+ * resource; an empty log is the observable form of "nothing ran."
  */
 final class GuardedInvocationController
 {

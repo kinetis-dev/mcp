@@ -8,7 +8,7 @@ use Kinetis\Http\CurrentUserInterface;
 
 /**
  * A CurrentUserInterface implementation with a concrete-only detail
- * (role()) — the same shape kinetis/auth-jwt's own JwtUser has (a claim,
+ * (role()), the same shape kinetis/auth-jwt's own JwtUser has (a claim,
  * jti for revocation most commonly, only reachable by injecting the
  * concrete class directly rather than the interface). Deliberately
  * generic, not JWT-specific: the guard's rule is about the portable
