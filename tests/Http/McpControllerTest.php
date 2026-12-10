@@ -39,6 +39,8 @@ use Kinetis\Mcp\Tests\Fixtures\UserController;
 use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\ServerInfo;
 use Kinetis\Runtime\ClientConnectionInterface;
+use Kinetis\Runtime\Exception\ClientGoneException;
+use Kinetis\Runtime\ResponseWriter;
 use Kinetis\Runtime\UnobservableClientConnection;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
@@ -763,11 +765,11 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * Each progress notification is flushed before report() returns, so
+     * Each progress notification is written before report() returns, so
      * the client sees it while the tool is still running, including a
      * tool that never waits on the event loop.
      */
-    public function test_each_progress_notification_is_flushed_before_the_tool_continues(): void
+    public function test_each_progress_notification_is_written_before_the_tool_continues(): void
     {
         StreamingProgressRecorder::reset();
 
@@ -775,9 +777,9 @@ final class McpControllerTest extends TestCase
 
         self::assertCount(4, $frames);
         self::assertSame([
-            'reported 1 after 1 flushes',
-            'reported 2 after 2 flushes',
-            'reported 3 after 3 flushes',
+            'reported 1 after 1 writes',
+            'reported 2 after 2 writes',
+            'reported 3 after 3 writes',
             'returned',
             'disposed',
         ], StreamingProgressRecorder::$steps);
@@ -822,10 +824,11 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * The client leaves after the first notification: nothing more is
+     * The client leaves at the first notification: nothing more is
      * written, the tool still runs to its end with its later
-     * notifications discarded, and only then is the request scope it
-     * resolves from disposed.
+     * notifications discarded, only then is the request scope it
+     * resolves from disposed, and the departure is what the emitter ends
+     * with.
      */
     public function test_a_client_that_leaves_ends_the_stream_after_the_call_returns_and_before_its_scope_is_disposed(): void
     {
@@ -834,18 +837,25 @@ final class McpControllerTest extends TestCase
             #[\Override]
             public function isGone(): bool
             {
-                return StreamingProgressRecorder::$flushes >= 1;
+                return StreamingProgressRecorder::$writes >= 1;
             }
         };
 
-        $frames = $this->emitCounting($this->streamingProgressCall(wait: 0.02, connection: $connection));
+        $frames = [];
+
+        try {
+            $this->emitCounting($this->streamingProgressCall(wait: 0.02, connection: $connection), $connection, $frames);
+            self::fail('The departure was expected to propagate.');
+        } catch (ClientGoneException) {
+            // expected
+        }
 
         self::assertCount(1, $frames);
         self::assertSame('notifications/progress', self::frame($frames[0])['method']);
         self::assertSame([
-            'reported 1 after 1 flushes',
-            'reported 2 after 1 flushes',
-            'reported 3 after 1 flushes',
+            'reported 1 after 1 writes',
+            'reported 2 after 1 writes',
+            'reported 3 after 1 writes',
             'returned',
             'disposed',
         ], StreamingProgressRecorder::$steps);
@@ -855,7 +865,7 @@ final class McpControllerTest extends TestCase
     /**
      * A tool that fans out reports from several Fibers at once. Every
      * report is written in the order it was made, each report() returns
-     * once its own frame has been flushed, and the tool completes with its
+     * once its own frame has been written, and the tool completes with its
      * normal result.
      */
     public function test_progress_reported_from_concurrent_fibers_is_written_in_order_and_resumes_every_reporter(): void
@@ -878,9 +888,9 @@ final class McpControllerTest extends TestCase
 
         foreach ($reports as $report) {
             [$name, , $step] = explode(' ', $report);
-            $resumed = array_values(preg_grep("/^{$name} resumed after {$step} at \\d+ flushes$/", StreamingProgressRecorder::$steps));
+            $resumed = array_values(preg_grep("/^{$name} resumed after {$step} at \\d+ writes$/", StreamingProgressRecorder::$steps));
             self::assertCount(1, $resumed, "{$name} returned from reporting {$step}");
-            self::assertGreaterThanOrEqual((int) $step, (int) explode(' ', $resumed[0])[5], "{$name} returned before frame {$step} was flushed");
+            self::assertGreaterThanOrEqual((int) $step, (int) explode(' ', $resumed[0])[5], "{$name} returned before frame {$step} was written");
         }
 
         $last = self::frame($frames[4]);
@@ -1038,11 +1048,7 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * A genuine output failure, not a manufactured one: PHP invokes an
-     * ob_start() handler callback whenever its buffer is flushed, and a
-     * callback that throws makes the `ob_flush()` EventStream calls while
-     * a buffer is open throw too, so this reaches the exact code path a
-     * broken or closed output stream would. Proves the real output failure propagates as
+     * A writer whose write fails. Proves the output failure propagates as
      * the primary failure, the request scope behind the stream is still
      * fully disposed (every dispose callback attempted, including a
      * simultaneous disposal failure, contained and logged separately, not
@@ -1062,38 +1068,29 @@ final class McpControllerTest extends TestCase
         $response = $this->kernelFor($app)->handle($this->disposalFailingCall());
         self::assertInstanceOf(StreamedResponse::class, $response);
 
-        // PHPUnit's own runner may already have output buffering active,
-        // so the level to return to afterward is whatever was active
-        // before this test's own two levels, never a hardcoded number.
-        $baseLevel = ob_get_level();
-
-        ob_start();
-
-        $outputFailure = new RuntimeException('ob callback failed');
-        ob_start(static function () use ($outputFailure): never {
-            throw $outputFailure;
-        });
-
+        $outputFailure = new RuntimeException('the write failed');
+        $attempts = [];
         $threw = null;
 
         try {
-            ($response->getEmitter())();
+            ($response->getEmitter())(new class ($attempts, $outputFailure) implements ResponseWriter {
+                /** @param list<string> $attempts */
+                public function __construct(private array &$attempts, private readonly RuntimeException $failure) {}
+
+                #[\Override]
+                public function write(string $bytes): void
+                {
+                    $this->attempts[] = $bytes;
+
+                    throw $this->failure;
+                }
+            });
         } catch (Throwable $e) {
             $threw = $e;
-        } finally {
-            // The throwing handler's own buffer level is left un-popped by
-            // the failed flush; pop every level back down to this test's
-            // own outer capture regardless of what surfaces, so this test
-            // cannot leak buffer state into whatever PHPUnit runs next.
-            while (ob_get_level() > $baseLevel + 1) {
-                @ob_end_clean();
-            }
         }
 
-        $capturedOutput = ob_get_clean();
-
-        self::assertSame($outputFailure, $threw, 'the real output failure must propagate as the primary failure, unreplaced');
-        self::assertSame(1, substr_count($capturedOutput, 'data: '), 'the one failed write attempt is never retried or duplicated');
+        self::assertSame($outputFailure, $threw, 'the output failure must propagate as the primary failure, unreplaced');
+        self::assertCount(1, $attempts, 'the one failed write attempt is never retried or duplicated');
 
         self::assertTrue(DisposalRecorder::$secondRan, 'every dispose callback still ran despite the output failure');
         self::assertNotNull(DisposalRecorder::$scope);
@@ -1231,54 +1228,47 @@ final class McpControllerTest extends TestCase
         $app->boot();
         $router = new Router();
         $router->register(McpController::class);
-        $kernel = new Kernel(
-            $app,
-            $router,
-            middlewareGroups: ['mcp' => [McpOriginMiddleware::class]],
-            clientConnection: $connection ?? new UnobservableClientConnection(),
-        );
+        $kernel = new Kernel($app, $router, middlewareGroups: ['mcp' => [McpOriginMiddleware::class]]);
 
         $response = $kernel->handle($this->mcpRequest([
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
             'params' => ['name' => $tool, ...($arguments === [] ? [] : ['arguments' => $arguments]), '_meta' => ['progressToken' => 'tok']],
-        ]));
+        ]), $connection ?? new UnobservableClientConnection());
         self::assertInstanceOf(StreamedResponse::class, $response);
 
         return $response;
     }
 
     /**
-     * Emits into a buffer that records each flush as one frame and counts
+     * Emits to a writer that records each write as one frame and counts
      * it in StreamingProgressRecorder, where the tool and the client
-     * connection read it. Bytes written without a flush fail the test.
+     * connection read it. Like a SAPI's, the write after which $client
+     * reports the client gone throws ClientGoneException.
      *
+     * @param list<string> $frames
      * @return list<string>
      */
-    private function emitCounting(StreamedResponse $response): array
+    private function emitCounting(StreamedResponse $response, ?ClientConnectionInterface $client = null, array &$frames = []): array
     {
         $frames = [];
-        $unflushed = '';
 
-        ob_start(static function (string $buffer, int $phase) use (&$frames, &$unflushed): string {
-            if (($phase & PHP_OUTPUT_HANDLER_FLUSH) !== 0) {
-                $frames[] = $buffer;
-                StreamingProgressRecorder::$flushes++;
-            } else {
-                $unflushed .= $buffer;
+        ($response->getEmitter())(new class ($frames, $client) implements ResponseWriter {
+            /** @param list<string> $frames */
+            public function __construct(private array &$frames, private readonly ?ClientConnectionInterface $client) {}
+
+            #[\Override]
+            public function write(string $bytes): void
+            {
+                $this->frames[] = $bytes;
+                StreamingProgressRecorder::$writes++;
+
+                if ($this->client?->isGone() === true) {
+                    throw new ClientGoneException();
+                }
             }
-
-            return '';
         });
-
-        try {
-            ($response->getEmitter())();
-        } finally {
-            ob_end_clean();
-        }
-
-        self::assertSame('', $unflushed, 'Output was written without a flush.');
 
         return $frames;
     }
@@ -1305,23 +1295,13 @@ final class McpControllerTest extends TestCase
     }
 
     /**
-     * The emitter itself calls ob_flush()/flush() to push each chunk out
-     * immediately; a single ob_start() here would have those calls push
-     * straight to real stdout instead of accumulating. Nesting a second
-     * buffer lets the emitter's own flushes land in the outer one, which is
-     * then read back.
+     * The frames the emitter writes, one per write.
      *
      * @return list<string>
      */
     private function emit(StreamedResponse $response): array
     {
-        ob_start();
-        ob_start();
-        ($response->getEmitter())();
-        ob_end_clean();
-        $output = (string) ob_get_clean();
-
-        return array_values(array_filter(explode("\n\n", trim($output))));
+        return $this->emitCounting($response);
     }
 
     /**

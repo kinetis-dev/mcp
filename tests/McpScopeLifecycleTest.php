@@ -19,6 +19,7 @@ use Kinetis\Mcp\Tests\Fixtures\ScopeProbeToolController;
 use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\ServerInfo;
 use Kinetis\McpProtocol\StdioLoop;
+use Kinetis\Runtime\ResponseWriter;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 
@@ -171,13 +172,19 @@ final class McpScopeLifecycleTest extends TestCase
         // its hook, exist only while the emitter runs.
         self::assertSame(0, $app->get(DisposeRecorder::class)->disposals);
 
-        // Nested buffers: the emitter flushes each chunk, and a single
-        // ob_start() would push those flushes to real stdout.
-        \ob_start();
-        \ob_start();
-        ($response->getEmitter())();
-        \ob_end_clean();
-        \ob_end_clean();
+        $frames = [];
+        ($response->getEmitter())(new class ($frames) implements ResponseWriter {
+            /** @param list<string> $frames */
+            public function __construct(private array &$frames) {}
+
+            #[\Override]
+            public function write(string $bytes): void
+            {
+                $this->frames[] = $bytes;
+            }
+        });
+
+        self::assertNotSame([], $frames, 'the stream wrote its final event');
 
         self::assertSame(1, $app->get(DisposeRecorder::class)->disposals);
     }

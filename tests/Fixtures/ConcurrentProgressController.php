@@ -26,7 +26,7 @@ final readonly class ConcurrentProgressController
                     $step = ++$reported;
                     StreamingProgressRecorder::$steps[] = "{$name} reports {$step}";
                     $progress->report($step, 4);
-                    StreamingProgressRecorder::$steps[] = "{$name} resumed after {$step} at " . StreamingProgressRecorder::$flushes . " flushes";
+                    StreamingProgressRecorder::$steps[] = "{$name} resumed after {$step} at " . StreamingProgressRecorder::$writes . " writes";
                 }
 
                 return $name;

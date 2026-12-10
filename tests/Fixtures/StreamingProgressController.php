@@ -11,7 +11,7 @@ use Revolt\EventLoop;
 
 /**
  * Reports progress three times, optionally waiting through the event loop
- * before each report, and records each step against the frames flushed
+ * before each report, and records each step against the frames written
  * so far, the Fiber it ran in, and the disposal of its own request scope.
  */
 final readonly class StreamingProgressController
@@ -40,7 +40,7 @@ final readonly class StreamingProgressController
             }
 
             $progress->report($i, 3);
-            StreamingProgressRecorder::$steps[] = "reported {$i} after " . StreamingProgressRecorder::$flushes . ' flushes';
+            StreamingProgressRecorder::$steps[] = "reported {$i} after " . StreamingProgressRecorder::$writes . ' writes';
         }
 
         StreamingProgressRecorder::$steps[] = 'returned';

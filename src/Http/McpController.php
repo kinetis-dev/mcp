@@ -15,6 +15,7 @@ use Kinetis\McpProtocol\Exception\JsonRpcException;
 use Kinetis\McpProtocol\JsonRpcCodec;
 use Kinetis\McpProtocol\McpServer;
 use Kinetis\Runtime\ClientConnectionInterface;
+use Kinetis\Runtime\ResponseWriter;
 use Nyholm\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -209,10 +210,11 @@ final readonly class McpController
      * order, including from a tool that never waits, and the final
      * response is written last.
      *
-     * When the stream ends early, because the client is gone, the call
-     * runs on with its later messages discarded. The emitter returns only
-     * after both the call and the writer have finished, so neither outlives
-     * the request scope; a write failure is then rethrown.
+     * When the stream ends early, because a write found the client gone,
+     * the call runs on with its later messages discarded. The emitter
+     * returns only after both the call and the writer have finished, so
+     * neither outlives the request scope; the write failure, the
+     * client's departure included, is then rethrown.
      *
      * @param array<string, mixed> $message
      */
@@ -272,7 +274,7 @@ final readonly class McpController
         $sse = EventStream::response($events, $this->connection);
         $write = $sse->getEmitter();
 
-        return new StreamedResponse($sse, static function () use ($mcp, $message, $scope, $write, &$pending, &$finished, &$closed, &$consumer, $wake): void {
+        return new StreamedResponse($sse, static function (ResponseWriter $writer) use ($mcp, $message, $scope, $write, &$pending, &$finished, &$closed, &$consumer, $wake): void {
             $written = false;
             $writeFailure = null;
             /** @var Suspension<null>|null $caller this emitter, waiting for the writer to finish */
@@ -280,9 +282,9 @@ final readonly class McpController
 
             // The generator's finally block flips $closed; keep it a bool here.
             /** @var bool $closed */
-            EventLoop::queue(static function () use ($write, &$written, &$writeFailure, &$caller, $wake): void {
+            EventLoop::queue(static function () use ($write, $writer, &$written, &$writeFailure, &$caller, $wake): void {
                 try {
-                    $write();
+                    $write($writer);
                 } catch (Throwable $failure) {
                     $writeFailure = $failure;
                 }
