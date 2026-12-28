@@ -92,7 +92,8 @@ final class McpRegistry implements CacheableDiscoveryInterface
                     description: $tool->description,
                     controllerClass: $class,
                     controllerMethod: $method->getName(),
-                    inputSchema: JsonSchema::forParameters($method->getParameters(), [ProgressReporter::class]),
+                    inputSchema: JsonSchema::forParameters($method->getParameters(), [ProgressReporter::class, Elicitation::class]),
+                    task: $tool->task,
                 );
             }
 
@@ -272,6 +273,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
             'controllerClass' => $tool->controllerClass,
             'controllerMethod' => $tool->controllerMethod,
             'inputSchemaJson' => self::encodeSchema($tool->inputSchema),
+            'task' => $tool->task->value,
         ];
     }
 
@@ -348,7 +350,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
         $seenToolNames = [];
 
         foreach ($tools as $tool) {
-            ArtifactValidation::exactKeys($tool, self::TOOL_ARTIFACT_COMPONENT, ['name', 'description', 'controllerClass', 'controllerMethod', 'inputSchemaJson']);
+            ArtifactValidation::exactKeys($tool, self::TOOL_ARTIFACT_COMPONENT, ['name', 'description', 'controllerClass', 'controllerMethod', 'inputSchemaJson', 'task']);
 
             $name = ArtifactValidation::string($tool, self::TOOL_ARTIFACT_COMPONENT, 'name');
             $inputSchemaJson = ArtifactValidation::string($tool, self::TOOL_ARTIFACT_COMPONENT, 'inputSchemaJson');
@@ -366,6 +368,8 @@ final class McpRegistry implements CacheableDiscoveryInterface
                 controllerClass: $controllerClass,
                 controllerMethod: ArtifactValidation::string($tool, self::TOOL_ARTIFACT_COMPONENT, 'controllerMethod'),
                 inputSchema: self::decodeSchema($inputSchemaJson),
+                task: TaskSupport::tryFrom(ArtifactValidation::string($tool, self::TOOL_ARTIFACT_COMPONENT, 'task'))
+                    ?? throw InvalidCacheArtifactException::wrongFieldType(self::TOOL_ARTIFACT_COMPONENT, 'task', '"forbidden", "optional" or "required"'),
             );
 
             /** @var class-string $controllerClass */

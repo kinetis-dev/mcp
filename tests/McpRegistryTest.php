@@ -35,6 +35,7 @@ use Kinetis\Mcp\Tests\Fixtures\UnsupportedParameterToolController;
 use Kinetis\Mcp\Tests\Fixtures\ZeroParameterToolController;
 use Kinetis\Validation\Exception\JsonSchemaException;
 use Kinetis\Validation\JsonSchema;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class McpRegistryTest extends TestCase
@@ -459,6 +460,7 @@ final class McpRegistryTest extends TestCase
                 'controllerClass' => 'App\\C',
                 'controllerMethod' => 'ping',
                 'inputSchemaJson' => '{"type":"object"}',
+                'task' => 'forbidden',
                 'bogus' => 'unexpected',
             ]],
             'resources' => [],
@@ -506,6 +508,7 @@ final class McpRegistryTest extends TestCase
                 'controllerClass' => 'App\\C',
                 'controllerMethod' => 'run',
                 'inputSchemaJson' => $inputSchemaJson,
+                'task' => 'forbidden',
             ]],
             'resources' => [],
         ];
@@ -808,11 +811,34 @@ final class McpRegistryTest extends TestCase
 
         McpRegistry::fromArray([
             'tools' => [
-                ['name' => 'ping', 'description' => 'first', 'controllerClass' => 'App\\A', 'controllerMethod' => 'ping', 'inputSchemaJson' => '{}'],
-                ['name' => 'ping', 'description' => 'second', 'controllerClass' => 'App\\B', 'controllerMethod' => 'ping', 'inputSchemaJson' => '{}'],
+                ['name' => 'ping', 'description' => 'first', 'controllerClass' => 'App\\A', 'controllerMethod' => 'ping', 'inputSchemaJson' => '{}', 'task' => 'forbidden'],
+                ['name' => 'ping', 'description' => 'second', 'controllerClass' => 'App\\B', 'controllerMethod' => 'ping', 'inputSchemaJson' => '{}', 'task' => 'forbidden'],
             ],
             'resources' => [],
         ]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function toolEntriesWithoutATaskMode(): iterable
+    {
+        $tool = ['name' => 'ping', 'description' => 'd', 'controllerClass' => 'App\\A', 'controllerMethod' => 'ping', 'inputSchemaJson' => '{}'];
+
+        yield 'built before tools had a task mode' => [$tool];
+        yield 'a flag instead of a mode' => [[...$tool, 'task' => true]];
+        yield 'an unknown mode' => [[...$tool, 'task' => 'sometimes']];
+    }
+
+    /**
+     * @param array<string, mixed> $tool
+     */
+    #[DataProvider('toolEntriesWithoutATaskMode')]
+    public function test_from_array_rejects_a_tool_entry_without_a_task_mode(array $tool): void
+    {
+        $this->expectException(InvalidCacheArtifactException::class);
+
+        McpRegistry::fromArray(['tools' => [$tool], 'resources' => []]);
     }
 
     public function test_from_array_rejects_a_compiled_artifact_with_a_duplicate_resource_uri(): void

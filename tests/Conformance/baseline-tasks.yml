@@ -1,0 +1,9 @@
+# Known failures of the MCP conformance suite's io.modelcontextprotocol/tasks
+# extension scenarios against this fixture, each run alone with --scenario.
+# A check listed here that starts passing, or any other check that starts
+# failing, fails the run.
+server:
+  # A task tool called by a client with the extension becomes a task at
+  # once, so it asks through tasks/get rather than first through a
+  # multi round-trip result.
+  - tasks-mrtr-composition:sep-2663-mrtr-synchronous-before-task-creation

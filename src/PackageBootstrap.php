@@ -27,7 +27,8 @@ use RuntimeException;
  * (see `Kinetis\Cache\PluginDiscovery`). This factory assembles the
  * runtime server around whatever is already bound, resolved on first use:
  * a `/mcp` request or an `mcp:serve` boot that never happens never pays
- * for it.
+ * for it. `MCP_STATE_KEY` is read then too, so an application that never
+ * elicits needs no key.
  */
 final readonly class PackageBootstrap implements PackageBootstrapInterface
 {
@@ -41,17 +42,29 @@ final readonly class PackageBootstrap implements PackageBootstrapInterface
             $registry = $container->get(McpRegistry::class);
             /** @var LoggerInterface $logger */
             $logger = $container->get(LoggerInterface::class);
+            /** @var Config $config */
+            $config = $container->get(Config::class);
+            // Bound by kinetis/mcp-tasks; without it every tool runs inline.
+            $tasks = $container->has(McpTaskRunner::class) ? $container->get(McpTaskRunner::class) : null;
+            \assert($tasks === null || $tasks instanceof McpTaskRunner);
 
             return new McpServer(
                 new ServerInfo('Kinetis', self::version()),
-                new KinetisMcpApplication($registry, new McpDispatcher($container), $logger),
+                new KinetisMcpApplication(
+                    $registry,
+                    new McpDispatcher($container),
+                    $logger,
+                    new RequestStateSigner($config->get('MCP_STATE_KEY')),
+                    $tasks,
+                ),
             );
         });
     }
 
     /**
      * The version Composer records for the installed kinetis/mcp package,
-     * which `initialize` reports as the server's version.
+     * which `initialize`, `server/discover` and every modern result report
+     * as the server's version.
      *
      * @throws RuntimeException when Composer records no version for this
      *         package, so the server cannot state its own version.

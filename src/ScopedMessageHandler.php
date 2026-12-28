@@ -45,15 +45,20 @@ final readonly class ScopedMessageHandler implements MessageHandler
     /**
      * @param array<string, mixed> $message
      * @param Closure(array<string, mixed>): void|null $emit
+     * @param Closure(): bool|null $cancelled
      * @return array<string, mixed>|null
      */
     #[\Override]
-    public function handle(array $message, ?Closure $emit = null, ?object $context = null): ?array
-    {
+    public function handle(
+        array $message,
+        ?Closure $emit = null,
+        ?object $context = null,
+        ?Closure $cancelled = null,
+    ): ?array {
         $scope = $this->app->createRequestScope();
 
         try {
-            return $this->inner->handle($message, $emit, $scope);
+            return $this->inner->handle($message, $emit, $scope, $cancelled);
         } finally {
             $this->dispose($scope);
             // Only for a scope that was actually created: a Kinetis

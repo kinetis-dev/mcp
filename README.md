@@ -42,11 +42,25 @@ final readonly class AccountController
 
 Two transports: stdio (`kinetis mcp:serve`, how Claude Code, Codex and
 most local clients launch a server) and Streamable HTTP (`/mcp`, an
-ordinary route), both on MCP `2025-06-18`, over the JSON-RPC and stdio
-mechanics in
+ordinary route), over the JSON-RPC and stdio mechanics in
 [`kinetis/mcp-protocol`](https://github.com/kinetis-dev/mcp-protocol).
-The server keeps no session state, so one instance serves a persistent
-stdio process and a stateless HTTP route alike. Every message is its own
+Both serve MCP `2026-07-28` and `2025-06-18` side by side, chosen per
+message: a request declaring its version in `_meta` is answered in the
+stateless 2026-07-28 revision, and an `initialize` handshake and
+everything after it in 2025-06-18. The server keeps no session state, so
+one instance serves a persistent stdio process and a stateless HTTP
+route alike. A 2026-07-28 tool call streamed over HTTP is cancelled when
+its client closes the stream: `ProgressReporter::isCancelled()` turns
+true and the next `report()` throws. A tool can ask the user for an
+approval or a value through an injected `Elicitation`: the call returns
+the question, the client retries it with the answer, and the tool runs
+again from the start, so its action must be idempotent on its arguments.
+The answers travel in a `requestState` signed with `MCP_STATE_KEY`.
+With [`kinetis/mcp-tasks`](https://github.com/kinetis-dev/mcp-tasks)
+installed, a tool declared `#[McpTool(..., task: TaskSupport::Optional)]`
+runs as a task of the MCP tasks extension for a client that declares it:
+the call answers a task handle and a queue worker runs the tool.
+`TaskSupport::Required` runs it only as a task. Every message is its own
 unit of work: a fresh request scope,
 transaction rollback for anything a tool leaves open, disposal once the
 response is written. The `mcp` middleware group authenticates the HTTP
@@ -87,6 +101,7 @@ Read from the environment (or `.env`) via `Kinetis\Config`:
 | --- | --- | --- |
 | `MCP_ALLOWED_ORIGINS` | *(empty)* | Comma-separated exact `Origin` values allowed on `/mcp`. Empty rejects any request that sends an `Origin` header at all; requests without one (CLI clients, server-to-server) always pass. |
 | `MCP_HTTP_PUBLIC` | `false` | Serves `/mcp` to unauthenticated callers. Left at `false`, a request no `mcp`-group middleware registered a `CurrentUserInterface` for is answered `401` before anything is dispatched; see the "Securing the HTTP transport" section at [kinetis.dev/docs/mcp.html](https://kinetis.dev/docs/mcp.html). |
+| `MCP_STATE_KEY` | *(unset)* | The key, at least 32 bytes, that signs the state of a tool asking the user for input; generate one with `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`. Unset, such a call fails with an internal error and nothing is issued or accepted. Needed only by tools that call `Elicitation::elicit()`. |
 | `MCP_DISCOVERY_PATHS` | *(unset)* | Comma-separated sub-paths (relative to each PSR-4 base directory) restricting tool/resource discovery, for a large application that wants a bounded scan. |
 
 ## Installation

@@ -52,7 +52,7 @@ final class McpIdentityGuardMiddlewareTest extends TestCase
     private function mcpRequest(array $body): ServerRequest
     {
         return new ServerRequest('POST', '/mcp', body: json_encode($body))
-            ->withHeader('MCP-Protocol-Version', McpServer::PROTOCOL_VERSION);
+            ->withHeader('MCP-Protocol-Version', McpServer::LEGACY_PROTOCOL_VERSION);
     }
 
     private function toolCall(): ServerRequest

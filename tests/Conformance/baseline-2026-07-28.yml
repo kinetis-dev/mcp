@@ -1,0 +1,42 @@
+# Known failures of the MCP conformance suite against this fixture at
+# spec revision 2026-07-28. A scenario listed here that starts passing, or
+# any other scenario that starts failing, fails the run.
+server:
+  # Sampling, roots, prompts, completion and logging are not part of this
+  # server: tools return text and ask the user through elicitation only.
+  - completion-complete
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots
+  - input-required-result-multiple-input-requests
+  - input-required-result-non-tool-request
+  # Expects a fallback to sampling when the client lacks elicitation; the
+  # server answers -32021 by design.
+  - input-required-result-capability-check
+  # Sends answers without the requestState of the round they answer; the
+  # server accepts answers only under its signed state and asks again.
+  - input-required-result-ignore-extra-params
+
+  # A tool result carries text only, and a resource has no blob or
+  # URI-template form.
+  - tools-call-image
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - resources-read-binary
+  - resources-templates-read
+
+  # Per check, so the rest of each scenario stays enforced. The first four
+  # need diagnostic tools that exercise a missing capability, streaming
+  # elicitation and logging; the last two read prompts/list and
+  # resources/templates/list, which are not served.
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  - server-stateless:sep-2575-server-no-log-without-loglevel
+  - caching:sep-2549-prompts-list-caching-hints
+  - caching:sep-2549-resources-templates-list-caching-hints

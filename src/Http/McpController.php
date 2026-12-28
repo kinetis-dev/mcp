@@ -14,6 +14,7 @@ use Kinetis\Http\StreamedResponse;
 use Kinetis\McpProtocol\Exception\JsonRpcException;
 use Kinetis\McpProtocol\JsonRpcCodec;
 use Kinetis\McpProtocol\McpServer;
+use Kinetis\McpProtocol\ProtocolContext;
 use Kinetis\Runtime\ClientConnectionInterface;
 use Kinetis\Runtime\ResponseWriter;
 use Nyholm\Psr7\Response;
@@ -34,15 +35,25 @@ use Throwable;
  * passed straight to the server as the message's context; this controller
  * creates none of its own and disposes none.
  *
- * Only POST is declared. GET and DELETE answer the router's own 405
- * carrying `Allow: POST`: GET opens a server-initiated stream and DELETE
- * terminates a session, and this server implements neither. Sessions are
- * optional in this revision, so no `Mcp-Session-Id` is ever issued and
- * none is ever required.
+ * Both MCP eras share the one endpoint, and each POST is classified on
+ * its own by {@see ProtocolContext}: a request whose `_meta` declares a
+ * protocol version is modern (2026-07-28), and every other message is
+ * legacy (2025-06-18). Nothing is remembered between requests to infer an
+ * era from.
  *
- * `MCP-Protocol-Version` is the only protocol header, and the only state
- * anything here reads about which revision is in play; nothing is
- * remembered between requests to infer it from.
+ * Only POST is declared. GET and DELETE answer the router's own 405
+ * carrying `Allow: POST`: a legacy GET opens a server-initiated stream and
+ * a legacy DELETE terminates a session, this server implements neither,
+ * and revision 2026-07-28 removed both. No `Mcp-Session-Id` is ever
+ * issued or read.
+ *
+ * A legacy request is checked against `MCP-Protocol-Version` alone, and a
+ * protocol error after its envelope is a 200. A modern request must mirror
+ * its body in the `MCP-Protocol-Version`, `Mcp-Method` and, for
+ * `tools/call` and `resources/read`, `Mcp-Name` headers, and its errors
+ * carry the status revision 2026-07-28 assigns: 400 for a header
+ * mismatch, malformed `_meta`, an unsupported version or a missing client
+ * capability, and 404 for an unknown method.
  */
 #[Middleware('@mcp')]
 final readonly class McpController
@@ -78,6 +89,14 @@ final readonly class McpController
         }
 
         $message = $decoded['message'];
+
+        if (
+            ProtocolContext::isModern($message)
+            || \in_array($request->getHeaderLine('MCP-Protocol-Version'), McpServer::SUPPORTED_VERSIONS, true)
+        ) {
+            return $this->serveModern($request, $message);
+        }
+
         $versionError = $this->protocolVersionError($request, $message);
 
         if ($versionError !== null) {
@@ -85,7 +104,7 @@ final readonly class McpController
         }
 
         if ($this->wantsProgressStream($message)) {
-            return $this->stream($message);
+            return $this->stream($message, false);
         }
 
         $response = $this->mcp->handle($message, null, $this->scope);
@@ -106,15 +125,163 @@ final readonly class McpController
     }
 
     /**
-     * The one protocol-version rule this transport enforces.
+     * A modern message: one whose `_meta` declares a protocol version, or
+     * whose `MCP-Protocol-Version` header names a modern one. The latter
+     * is a modern client that left the version out of its body, which is
+     * invalid params rather than a legacy request.
+     *
+     * The headers are checked against the body, then the body's own
+     * `_meta`, all before dispatch: every one of these refusals is a 400,
+     * and an SSE response, once open, commits to 200.
+     *
+     * Revision 2026-07-28 defines no client notification over HTTP and no
+     * header rule for one, so a modern notification is accepted unchecked
+     * and, like every notification, does nothing.
+     *
+     * @param array<string, mixed> $message
+     */
+    private function serveModern(ServerRequestInterface $request, array $message): ResponseInterface
+    {
+        if (!\array_key_exists('id', $message)) {
+            return new Response(202);
+        }
+
+        $id = $message['id'];
+
+        if (!ProtocolContext::isModern($message)) {
+            return $this->json(JsonRpcCodec::errorEnvelope($id, JsonRpcException::invalidParams(
+                'The "_meta.' . ProtocolContext::PROTOCOL_VERSION_KEY . '" member is required.',
+            )), 400);
+        }
+
+        $mismatch = self::headerMismatch($request, $message);
+
+        if ($mismatch !== null) {
+            return $this->json(JsonRpcCodec::errorEnvelope($id, JsonRpcException::headerMismatch($mismatch)), 400);
+        }
+
+        try {
+            ProtocolContext::of($message);
+        } catch (JsonRpcException $e) {
+            return $this->json(JsonRpcCodec::errorEnvelope($id, $e), 400);
+        }
+
+        if ($this->wantsProgressStream($message) || $message['method'] === 'subscriptions/listen') {
+            return $this->stream($message, true);
+        }
+
+        $response = $this->mcp->handle($message, null, $this->scope);
+
+        if ($response === null) {
+            return new Response(202);
+        }
+
+        $code = JsonRpcCodec::objectGet($response['error'] ?? null, 'code');
+
+        return $this->json($response, self::modernStatus(\is_int($code) ? $code : null));
+    }
+
+    /**
+     * Why a modern request's headers do not mirror its body, or null when
+     * they do. Header names are case-insensitive and values are compared
+     * exactly. `Mcp-Name` mirrors the tool name, the resource URI, or a
+     * `tasks/*` request's task id, and is base64-decoded first when the
+     * client sent it in the `=?base64?…?=` form.
+     *
+     * @param array<string, mixed> $message
+     */
+    private static function headerMismatch(ServerRequestInterface $request, array $message): ?string
+    {
+        $version = $request->getHeaderLine('MCP-Protocol-Version');
+
+        if ($version === '') {
+            return 'The "MCP-Protocol-Version" header is required.';
+        }
+
+        if ($version !== ProtocolContext::declaredVersion($message)) {
+            return 'The "MCP-Protocol-Version" header does not match "_meta.' . ProtocolContext::PROTOCOL_VERSION_KEY . '".';
+        }
+
+        $method = $request->getHeaderLine('Mcp-Method');
+
+        if ($method === '') {
+            return 'The "Mcp-Method" header is required.';
+        }
+
+        if ($method !== $message['method']) {
+            return 'The "Mcp-Method" header does not match the request method.';
+        }
+
+        $member = match ($message['method']) {
+            'tools/call' => 'name',
+            'resources/read' => 'uri',
+            'tasks/get', 'tasks/update', 'tasks/cancel' => 'taskId',
+            default => null,
+        };
+
+        if ($member === null) {
+            return null;
+        }
+
+        $name = $request->getHeaderLine('Mcp-Name');
+
+        if ($name === '') {
+            return 'The "Mcp-Name" header is required.';
+        }
+
+        $decoded = self::headerValue($name);
+
+        if ($decoded === null) {
+            return 'The "Mcp-Name" header is malformed.';
+        }
+
+        if ($decoded !== JsonRpcCodec::objectGet($message['params'] ?? null, $member)) {
+            return "The \"Mcp-Name\" header does not match \"params.{$member}\".";
+        }
+
+        return null;
+    }
+
+    /**
+     * A mirrored header's value: the decoded bytes of the `=?base64?…?=`
+     * form, or a plain value made only of visible ASCII, space and tab.
+     * Null when it is neither, which includes base64 that does not decode.
+     */
+    private static function headerValue(string $value): ?string
+    {
+        if (\strlen($value) >= 11 && \str_starts_with($value, '=?base64?') && \str_ends_with($value, '?=')) {
+            $decoded = \base64_decode(\substr($value, 9, -2), true);
+
+            return $decoded === false ? null : $decoded;
+        }
+
+        return \preg_match('/^[\x20-\x7E\t]*$/', $value) === 1 ? $value : null;
+    }
+
+    /**
+     * The status of a dispatched modern response: 400 for a missing client
+     * capability, 404 for an unknown method, and 200 for a result and for
+     * every other error. A header mismatch, an unsupported version and
+     * malformed `_meta` never reach dispatch; see serveModern().
+     */
+    private static function modernStatus(?int $code): int
+    {
+        return match ($code) {
+            -32021 => 400,
+            -32601 => 404,
+            default => 200,
+        };
+    }
+
+    /**
+     * The one protocol-version rule the legacy era enforces.
      *
      * `initialize` is what establishes the version, so it may arrive
      * without the header. Every later message must carry it, and must
-     * carry exactly this server's revision. A missing header on a later
-     * message means the spec's 2025-03-26 fallback, which this
-     * single-version server does not implement, so it is refused rather
-     * than assumed: nothing is remembered from an earlier request that
-     * could stand in for it.
+     * carry exactly revision 2025-06-18. A missing header on a later
+     * message means the spec's 2025-03-26 fallback, which this server does
+     * not implement, so it is refused rather than assumed: nothing is
+     * remembered from an earlier request that could stand in for it.
      *
      * @param array<string, mixed> $message
      */
@@ -130,13 +297,14 @@ final readonly class McpController
             return $this->versionRefusal($message, 'The "MCP-Protocol-Version" header is required.');
         }
 
-        if ($header === McpServer::PROTOCOL_VERSION) {
+        if ($header === McpServer::LEGACY_PROTOCOL_VERSION) {
             return null;
         }
 
         return $this->versionRefusal(
             $message,
-            'Unsupported "MCP-Protocol-Version": this server implements ' . McpServer::PROTOCOL_VERSION . ' only.',
+            'Unsupported "MCP-Protocol-Version": a request without "_meta.' . ProtocolContext::PROTOCOL_VERSION_KEY
+            . '" speaks ' . McpServer::LEGACY_PROTOCOL_VERSION . ' only.',
         );
     }
 
@@ -152,7 +320,8 @@ final readonly class McpController
     }
 
     /**
-     * Which requests want an SSE stream at all.
+     * Which `tools/call` requests want an SSE stream for their progress. A
+     * modern `subscriptions/listen` streams as well; see serveModern().
      *
      * Streaming is request-only: a fully valid `tools/call` *notification*
      * carrying a well-formed progress token never opens a stream, because
@@ -211,17 +380,25 @@ final readonly class McpController
      * response is written last.
      *
      * When the stream ends early, because a write found the client gone,
-     * the call runs on with its later messages discarded. The emitter
-     * returns only after both the call and the writer have finished, so
-     * neither outlives the request scope; the write failure, the
-     * client's departure included, is then rethrown.
+     * the call's later messages are discarded. The emitter returns only
+     * after both the call and the writer have finished, so neither
+     * outlives the request scope; the write failure, the client's
+     * departure included, is then rethrown.
+     *
+     * In the modern era a closed stream is the client cancelling the
+     * call. The call is told through its ProgressEmitter as soon as the
+     * stream has ended or the runtime reports the client gone, and nothing
+     * further is written for it, its final response included. A legacy
+     * call is never cancelled: revision 2025-06-18 does not treat a
+     * disconnect as cancellation, so it runs on to its end.
      *
      * @param array<string, mixed> $message
      */
-    private function stream(array $message): ResponseInterface
+    private function stream(array $message, bool $modern): ResponseInterface
     {
         $mcp = $this->mcp;
         $scope = $this->scope;
+        $connection = $this->connection;
         /** @var list<array{ServerEvent, Suspension<null>|null}> $pending each event with the reporter waiting for it to be written */
         $pending = [];
         // Shared by reference with the closures below, which flip them.
@@ -274,7 +451,7 @@ final readonly class McpController
         $sse = EventStream::response($events, $this->connection);
         $write = $sse->getEmitter();
 
-        return new StreamedResponse($sse, static function (ResponseWriter $writer) use ($mcp, $message, $scope, $write, &$pending, &$finished, &$closed, &$consumer, $wake): void {
+        return new StreamedResponse($sse, static function (ResponseWriter $writer) use ($mcp, $message, $scope, $modern, $connection, $write, &$pending, &$finished, &$closed, &$consumer, $wake): void {
             $written = false;
             $writeFailure = null;
             /** @var Suspension<null>|null $caller this emitter, waiting for the writer to finish */
@@ -304,10 +481,16 @@ final readonly class McpController
                 $reporter->suspend();
             };
 
-            try {
-                $response = $mcp->handle($message, $emit, $scope);
+            $cancelled = $modern
+                ? static function () use (&$closed, $connection): bool {
+                    return $closed || $connection->isGone();
+                }
+                : null;
 
-                if ($response !== null && !$closed) {
+            try {
+                $response = $mcp->handle($message, $emit, $scope, $cancelled);
+
+                if ($response !== null && !$closed && !($cancelled !== null && $cancelled())) {
                     $pending[] = [self::event($response), null];
                 }
             } finally {

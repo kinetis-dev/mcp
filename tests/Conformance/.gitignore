@@ -1,0 +1,4 @@
+/vendor/
+/.kinetis-cache/
+# Copied from the installed packages by the CI job before it migrates.
+/migrations/

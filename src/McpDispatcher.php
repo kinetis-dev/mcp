@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Kinetis\Mcp;
 
+use Closure;
 use Kinetis\Instrumentation\Telemetry;
+use Kinetis\Mcp\Exception\ElicitationInterrupt;
+use Kinetis\McpProtocol\Exception\RequestCancelledException;
 use Kinetis\Validation\Constraint;
 use Kinetis\Validation\Exception\JsonSchemaException;
 use Kinetis\Validation\Exception\UnsupportedDtoDefinitionException;
@@ -23,13 +26,14 @@ use ReflectionNamedType;
  * because there's no #[Body]/#[Query]/path-parameter distinction to make:
  * an MCP tool call's arguments are always one flat named object, so every
  * parameter is resolved from it the same way, except a ProgressReporter-
- * typed parameter, which is always injected directly rather than looked up
- * in the arguments object.
+ * or Elicitation-typed parameter, which is always injected directly rather
+ * than looked up in the arguments object.
  *
  * That arguments object is closed: every key the call carries must name a
  * client-facing parameter of the method, and one that does not is a
- * violation on its own path rather than a silently discarded key. The
- * injected ProgressReporter parameter is never one of those names. Every
+ * violation on its own path rather than a silently discarded key. An
+ * injected ProgressReporter or Elicitation parameter is never one of those
+ * names. Every
  * argument failure a call has (unknown, missing, wrong-typed, or refused
  * by a rule) is collected and reported together, so an agent correcting a
  * call sees all of it at once. A resource has no client argument object,
@@ -53,6 +57,7 @@ use ReflectionNamedType;
  * @phpstan-type McpBindingPlanParameter array{
  *     name: string,
  *     isProgressReporter: bool,
+ *     isElicitation: bool,
  *     dtoClass: ?string,
  *     scalarType: ?string,
  *     objectMap: bool,
@@ -81,17 +86,35 @@ final class McpDispatcher
      * call rather than a disconnected autowired one. Omitted, the
      * constructor's container is used, which is not per-message-scoped.
      *
+     * $elicitation carries the call's answers; omitted, the call has none,
+     * so a tool that elicits stops with ElicitationInterrupt.
+     *
+     * The tool's span ends without a failure when the call stops because
+     * the client cancelled it or because it is waiting for the user: the
+     * server did not fail in either case. $stops tells the caller's own
+     * stops apart the same way: a task runner's, whose wait for an answer
+     * or cancellation is thrown through the tool by its elicit() or its
+     * progress report.
+     *
      * @param array<string, mixed> $arguments
+     * @param (Closure(Throwable): bool)|null $stops whether a throwable
+     *        leaving the tool is the caller stopping the call
      * @throws ValidationException
      */
-    public function callTool(ToolDefinition $tool, array $arguments, ?ProgressReporter $progress = null, ?ContainerInterface $scope = null): mixed
-    {
+    public function callTool(
+        ToolDefinition $tool,
+        array $arguments,
+        ?ProgressReporter $progress = null,
+        ?ContainerInterface $scope = null,
+        ?Elicitation $elicitation = null,
+        ?Closure $stops = null,
+    ): mixed {
         $controller = ($scope ?? $this->container)->get($tool->controllerClass);
         $key = "{$tool->controllerClass}::{$tool->controllerMethod}";
         $plan = $this->bindingPlans[$key]
             ?? self::derivePlan(new ReflectionMethod($controller, $tool->controllerMethod));
 
-        $resolved = $this->resolveFromPlan($plan, $arguments, $progress);
+        $resolved = $this->resolveFromPlan($plan, $arguments, $progress, $elicitation);
 
         $telemetry = Telemetry::global();
         $token = $telemetry->toolCallStarted($tool->name);
@@ -104,10 +127,29 @@ final class McpDispatcher
 
             return $result;
         } catch (Throwable $e) {
-            $telemetry->toolCallEnded($token, $e);
+            $stopped = $e instanceof RequestCancelledException
+                || $e instanceof ElicitationInterrupt
+                || ($stops !== null && $stops($e));
+            $telemetry->toolCallEnded($token, $stopped ? null : $e);
 
             throw $e;
         }
+    }
+
+    /**
+     * Binds $arguments as callTool() would, without resolving the tool's
+     * controller or invoking it: what a task checks before it is started.
+     *
+     * @param array<string, mixed> $arguments
+     * @throws ValidationException
+     */
+    public function validateArguments(ToolDefinition $tool, array $arguments): void
+    {
+        $key = "{$tool->controllerClass}::{$tool->controllerMethod}";
+        $plan = $this->bindingPlans[$key]
+            ?? self::derivePlan(new ReflectionMethod($tool->controllerClass, $tool->controllerMethod));
+
+        $this->resolveFromPlan($plan, $arguments, null, null);
     }
 
     /**
@@ -120,7 +162,7 @@ final class McpDispatcher
         $plan = $this->bindingPlans[$key]
             ?? self::derivePlan(new ReflectionMethod($controller, $resource->controllerMethod));
 
-        $resolved = $this->resolveFromPlan($plan, [], null);
+        $resolved = $this->resolveFromPlan($plan, [], null, null);
 
         $token = Telemetry::global()->resourceReadStarted($resource->uri);
 
@@ -142,7 +184,8 @@ final class McpDispatcher
      * binding it would otherwise treat it as mixed, so the two derivation
      * paths would disagree about what the method may declare.
      *
-     * A ProgressReporter-typed parameter is tagged rather than omitted: were
+     * A ProgressReporter- or Elicitation-typed parameter is tagged rather
+     * than omitted: were
      * it absent from the plan entirely, resolving it would still need a
      * live getParameters() call to rediscover its name on every call to any
      * progress-reporting tool, reintroducing exactly the per-call reflection
@@ -171,13 +214,15 @@ final class McpDispatcher
             }
 
             $isProgressReporter = $type !== null && $type->getName() === ProgressReporter::class;
+            $isElicitation = $type !== null && $type->getName() === Elicitation::class;
             $hasDefault = $parameter->isDefaultValueAvailable();
             $objectMap = Hydrator::objectMap($parameter, $type);
 
             $plan[] = [
                 'name' => $parameter->getName(),
                 'isProgressReporter' => $isProgressReporter,
-                'dtoClass' => $type !== null && !$type->isBuiltin() && !$isProgressReporter
+                'isElicitation' => $isElicitation,
+                'dtoClass' => $type !== null && !$type->isBuiltin() && !$isProgressReporter && !$isElicitation
                     ? $type->getName()
                     : null,
                 'scalarType' => $type !== null && $type->isBuiltin() ? $type->getName() : null,
@@ -207,7 +252,7 @@ final class McpDispatcher
      * @return array<string, mixed>
      * @throws ValidationException
      */
-    private function resolveFromPlan(array $plan, array $arguments, ?ProgressReporter $progress): array
+    private function resolveFromPlan(array $plan, array $arguments, ?ProgressReporter $progress, ?Elicitation $elicitation): array
     {
         $resolved = [];
         $violations = [];
@@ -221,6 +266,11 @@ final class McpDispatcher
                 // may send, and never counted as one when the arguments
                 // object is closed below.
                 $resolved[$name] = $progress ?? new ProgressReporter(null);
+                continue;
+            }
+
+            if ($param['isElicitation']) {
+                $resolved[$name] = $elicitation ?? new Elicitation();
                 continue;
             }
 

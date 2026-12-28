@@ -141,7 +141,7 @@
             "dist": {
                 "type": "path",
                 "url": "../mcp-protocol",
-                "reference": "75be980aa376644db8b97d3eb48ddf22142f5733"
+                "reference": "c50b3f70e23d4b326808ed8cbcb3a67679f449c4"
             },
             "require": {
                 "php": ">=8.5 <8.7"
@@ -171,7 +171,7 @@
                     "name": "Alon Noy"
                 }
             ],
-            "description": "Model Context Protocol 2025-06-18 over JSON-RPC 2.0: envelope validation, typed tool and resource contracts, progress notifications, and checked newline-delimited stdio framing. Requires PHP only.",
+            "description": "Model Context Protocol over JSON-RPC 2.0 in both eras, revision 2026-07-28 and revision 2025-06-18: envelope validation, typed tool and resource contracts, progress notifications, cooperative cancellation, and checked newline-delimited stdio framing. Requires PHP only.",
             "transport-options": {
                 "relative": true
             }

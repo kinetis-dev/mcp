@@ -18,6 +18,7 @@ use Kinetis\Mcp\Tests\Fixtures\TypedListToolController;
 use Kinetis\McpProtocol\Exception\JsonRpcException;
 use Kinetis\McpProtocol\McpServer;
 use Kinetis\McpProtocol\ProgressEmitter;
+use Kinetis\McpProtocol\ProtocolContext;
 use Kinetis\McpProtocol\ServerInfo;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -183,7 +184,7 @@ final class KinetisMcpApplicationTest extends TestCase
         $application = new KinetisMcpApplication(new McpRegistry(), new McpDispatcher(new AppScope()));
 
         try {
-            $application->callTool('vanished', new stdClass(), new ProgressEmitter(), null);
+            $application->callTool('vanished', new stdClass(), new ProgressEmitter(), ProtocolContext::legacy(), null);
             self::fail('A tool the registry does not carry must not be invoked.');
         } catch (JsonRpcException $e) {
             self::assertSame(-32602, $e->rpcCode);

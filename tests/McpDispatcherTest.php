@@ -418,6 +418,7 @@ final class McpDispatcherTest extends TestCase
         $plan = [[
             'name' => 'userId',
             'isProgressReporter' => false,
+            'isElicitation' => false,
             'dtoClass' => null,
             'scalarType' => 'int',
             'objectMap' => false,
@@ -585,6 +586,7 @@ final class McpDispatcherTest extends TestCase
         $plan = [[
             'name' => 'meta',
             'isProgressReporter' => false,
+            'isElicitation' => false,
             'dtoClass' => null,
             'scalarType' => 'array',
             'objectMap' => true,

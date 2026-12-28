@@ -14,7 +14,10 @@ use Kinetis\Mcp\Http\McpOriginMiddleware;
 use Kinetis\Mcp\KinetisMcpApplication;
 use Kinetis\Mcp\McpDispatcher;
 use Kinetis\Mcp\McpRegistry;
+use Kinetis\Mcp\RequestStateSigner;
 use Kinetis\Mcp\Tests\Fixtures\AccountController;
+use Kinetis\Mcp\Tests\Fixtures\ApprovalToolController;
+use Kinetis\Mcp\Tests\Fixtures\CancellableProgressController;
 use Kinetis\Mcp\Tests\Fixtures\ConcurrentProgressController;
 use Kinetis\Mcp\Tests\Fixtures\DisposalFailingToolController;
 use Kinetis\Mcp\Tests\Fixtures\DisposalRecorder;
@@ -37,28 +40,33 @@ use Kinetis\Mcp\Tests\Fixtures\ThrowingResourceController;
 use Kinetis\Mcp\Tests\Fixtures\ThrowsAfterFirstResolutionLogger;
 use Kinetis\Mcp\Tests\Fixtures\UserController;
 use Kinetis\McpProtocol\McpServer;
+use Kinetis\McpProtocol\ProtocolContext;
 use Kinetis\McpProtocol\ServerInfo;
 use Kinetis\Runtime\ClientConnectionInterface;
 use Kinetis\Runtime\Exception\ClientGoneException;
 use Kinetis\Runtime\ResponseWriter;
 use Kinetis\Runtime\UnobservableClientConnection;
 use Nyholm\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use Revolt\EventLoop;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 /**
- * The /mcp endpoint as an ordinary route: MCP 2025-06-18 Streamable HTTP,
- * origin validation, the `mcp` middleware group, the SSE progress stream,
- * and the spec's own 405s, all exercised through a real Kernel::handle()
- * call the same way any other route is.
+ * The /mcp endpoint as an ordinary route: MCP Streamable HTTP in both
+ * eras, origin validation, the `mcp` middleware group, the SSE progress
+ * stream, and the spec's own 405s, all exercised through a real
+ * Kernel::handle() call the same way any other route is.
  *
- * `MCP-Protocol-Version` is the only protocol header this transport has.
- * Sessions are optional in this revision and this server issues none, so
- * nothing here carries or expects an `Mcp-Session-Id`.
+ * A legacy (2025-06-18) request carries `MCP-Protocol-Version` as its only
+ * protocol header. A modern (2026-07-28) request declares its version in
+ * `_meta` and mirrors it, its method and its tool name or resource URI in
+ * headers. This server issues no session in either era, so nothing here
+ * carries or expects an `Mcp-Session-Id`.
  */
 final class McpControllerTest extends TestCase
 {
@@ -441,7 +449,7 @@ final class McpControllerTest extends TestCase
         $kernel = $this->emptyMcpKernel();
 
         $request = $this->mcpRequest(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
-            ->withHeader('MCP-Protocol-Version', '2026-07-28');
+            ->withHeader('MCP-Protocol-Version', '2025-11-25');
 
         $response = $kernel->handle($request);
 
@@ -573,6 +581,356 @@ final class McpControllerTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(-32601, json_decode((string) $response->getBody(), true)['error']['code']);
+    }
+
+    // --- MCP 2026-07-28 Streamable HTTP. ---
+
+    public function test_a_modern_discover_is_answered_with_the_modern_versions_and_cache_hints(): void
+    {
+        $response = $this->emptyMcpKernel()->handle($this->modernRequest('server/discover'));
+
+        self::assertSame(200, $response->getStatusCode());
+        $result = json_decode((string) $response->getBody(), true)['result'];
+        self::assertSame('complete', $result['resultType']);
+        self::assertSame(['2026-07-28'], $result['supportedVersions']);
+        self::assertSame(0, $result['ttlMs']);
+        self::assertSame('public', $result['cacheScope']);
+        self::assertSame(['name' => 'Kinetis', 'version' => '1.0.0'], $result['_meta']['io.modelcontextprotocol/serverInfo']);
+    }
+
+    public function test_a_modern_list_carries_the_modern_fields_and_a_legacy_one_does_not(): void
+    {
+        $kernel = $this->mcpEnabledKernel();
+
+        $modern = json_decode((string) $kernel->handle($this->modernRequest('tools/list'))->getBody(), true)['result'];
+        $legacy = json_decode((string) $kernel->handle($this->mcpToolsListRequest())->getBody(), true)['result'];
+
+        self::assertSame(['complete', 0, 'public'], [$modern['resultType'], $modern['ttlMs'], $modern['cacheScope']]);
+        self::assertSame($legacy['tools'], $modern['tools']);
+
+        foreach (['resultType', 'ttlMs', 'cacheScope', '_meta'] as $member) {
+            self::assertArrayNotHasKey($member, $legacy);
+        }
+    }
+
+    public function test_an_unsupported_modern_version_is_a_400_naming_the_supported_ones(): void
+    {
+        $response = $this->emptyMcpKernel()->handle($this->modernRequest('tools/list', version: '2099-01-01'));
+
+        self::assertSame(400, $response->getStatusCode());
+        $error = json_decode((string) $response->getBody(), true)['error'];
+        self::assertSame(-32022, $error['code']);
+        self::assertSame(['supported' => ['2026-07-28'], 'requested' => '2099-01-01'], $error['data']);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string|null>}>
+     */
+    public static function mismatchedModernHeaders(): iterable
+    {
+        yield 'no MCP-Protocol-Version' => [['MCP-Protocol-Version' => null]];
+        yield 'MCP-Protocol-Version differs from _meta' => [['MCP-Protocol-Version' => '2025-06-18']];
+        yield 'no Mcp-Method' => [['Mcp-Method' => null]];
+        yield 'Mcp-Method differs from the body' => [['Mcp-Method' => 'tools/list']];
+        yield 'no Mcp-Name' => [['Mcp-Name' => null]];
+        yield 'Mcp-Name differs from the body' => [['Mcp-Name' => 'create_user']];
+        yield 'base64 Mcp-Name decoding to another name' => [['Mcp-Name' => '=?base64?' . base64_encode('create_user') . '?=']];
+        yield 'base64 Mcp-Name that does not decode' => [['Mcp-Name' => '=?base64?not*base64?=']];
+    }
+
+    /**
+     * @param array<string, string|null> $headers
+     */
+    #[DataProvider('mismatchedModernHeaders')]
+    public function test_a_modern_header_that_is_missing_or_differs_from_the_body_is_a_400_header_mismatch(array $headers): void
+    {
+        $response = $this->mcpEnabledKernel()->handle(
+            $this->modernRequest('tools/call', ['name' => 'get_user_status', 'arguments' => ['userId' => 7]], headers: $headers),
+        );
+
+        self::assertSame(400, $response->getStatusCode());
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame(-32020, $body['error']['code']);
+        self::assertSame(1, $body['id']);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function matchingToolNames(): iterable
+    {
+        yield 'plain' => ['get_user_status'];
+        yield 'base64' => ['=?base64?' . base64_encode('get_user_status') . '?='];
+    }
+
+    #[DataProvider('matchingToolNames')]
+    public function test_a_modern_tool_call_whose_headers_mirror_the_body_runs(string $name): void
+    {
+        $response = $this->mcpEnabledKernel()->handle(
+            $this->modernRequest('tools/call', ['name' => 'get_user_status', 'arguments' => ['userId' => 7]], headers: ['Mcp-Name' => $name]),
+        );
+
+        self::assertSame(200, $response->getStatusCode());
+        $result = json_decode((string) $response->getBody(), true)['result'];
+        self::assertSame('complete', $result['resultType']);
+        self::assertSame(['userId' => 7, 'status' => 'active'], json_decode($result['content'][0]['text'], true));
+    }
+
+    public function test_a_modern_read_mirrors_the_uri_and_an_unknown_one_is_invalid_params(): void
+    {
+        $kernel = $this->mcpEnabledKernel();
+
+        $read = $kernel->handle($this->modernRequest('resources/read', ['uri' => 'kinetis://status']));
+        $missing = $kernel->handle($this->modernRequest('resources/read', ['uri' => 'kinetis://missing']));
+        $mismatch = $kernel->handle($this->modernRequest('resources/read', ['uri' => 'kinetis://status'], headers: ['Mcp-Name' => 'kinetis://other']));
+
+        self::assertSame(200, $read->getStatusCode());
+        self::assertSame('private', json_decode((string) $read->getBody(), true)['result']['cacheScope']);
+        self::assertSame(200, $missing->getStatusCode());
+        self::assertSame(-32602, json_decode((string) $missing->getBody(), true)['error']['code']);
+        self::assertSame(400, $mismatch->getStatusCode());
+    }
+
+    public function test_a_modern_unknown_method_is_a_404_and_a_legacy_one_stays_a_200(): void
+    {
+        $kernel = $this->emptyMcpKernel();
+
+        $modern = $kernel->handle($this->modernRequest('ping'));
+        $legacy = $kernel->handle($this->mcpRequest(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'server/discover']));
+
+        self::assertSame(404, $modern->getStatusCode());
+        self::assertSame(-32601, json_decode((string) $modern->getBody(), true)['error']['code']);
+        self::assertSame(200, $legacy->getStatusCode());
+        self::assertSame(-32601, json_decode((string) $legacy->getBody(), true)['error']['code']);
+    }
+
+    /**
+     * A modern header with no version in the body is a modern client that
+     * left out a required member, not a legacy request.
+     */
+    public function test_a_modern_header_without_a_body_version_is_a_400_invalid_params(): void
+    {
+        $request = new ServerRequest('POST', '/mcp', body: json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'server/discover',
+            'params' => ['_meta' => [ProtocolContext::CLIENT_CAPABILITIES_KEY => new stdClass()]],
+        ]))->withHeader('MCP-Protocol-Version', '2026-07-28')->withHeader('Mcp-Method', 'server/discover');
+
+        $response = $this->emptyMcpKernel()->handle($request);
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(-32602, json_decode((string) $response->getBody(), true)['error']['code']);
+    }
+
+    public function test_modern_meta_without_client_capabilities_is_a_400_invalid_params(): void
+    {
+        $request = new ServerRequest('POST', '/mcp', body: json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/list',
+            'params' => ['_meta' => [ProtocolContext::PROTOCOL_VERSION_KEY => '2026-07-28']],
+        ]))->withHeader('MCP-Protocol-Version', '2026-07-28')->withHeader('Mcp-Method', 'tools/list');
+
+        $response = $this->emptyMcpKernel()->handle($request);
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(-32602, json_decode((string) $response->getBody(), true)['error']['code']);
+    }
+
+    public function test_a_modern_initialize_is_a_404(): void
+    {
+        $response = $this->emptyMcpKernel()->handle($this->modernRequest('initialize', [
+            'protocolVersion' => '2025-06-18',
+            'capabilities' => new stdClass(),
+            'clientInfo' => ['name' => 'probe', 'version' => '1.0'],
+        ]));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertSame(-32601, json_decode((string) $response->getBody(), true)['error']['code']);
+    }
+
+    /**
+     * A tool that asks the user, called by a client that declared no
+     * elicitation: the -32021 its call raises is a 400.
+     */
+    public function test_a_tool_needing_a_capability_the_client_lacks_is_a_400(): void
+    {
+        $response = $this->kernelWith(ApprovalToolController::class)->handle(
+            $this->modernRequest('tools/call', ['name' => 'delete_order', 'arguments' => ['orderId' => 7]]),
+        );
+
+        self::assertSame(400, $response->getStatusCode());
+        $error = json_decode((string) $response->getBody(), true)['error'];
+        self::assertSame(-32021, $error['code']);
+        self::assertSame(['requiredCapabilities' => ['elicitation' => ['form' => []]]], $error['data']);
+    }
+
+    /**
+     * Asked for input over HTTP, the call is an ordinary 200 carrying the
+     * input-required result; the key is only needed to sign its state.
+     */
+    public function test_a_tool_asking_the_user_answers_input_required_over_http(): void
+    {
+        $app = new AppScope();
+        $app->instance(Config::class, new Config([]));
+        $registry = new McpRegistry();
+        $registry->register(ApprovalToolController::class);
+        $app->instance(McpServer::class, new McpServer(
+            new ServerInfo('Kinetis', '1.0.0'),
+            new KinetisMcpApplication($registry, new McpDispatcher($app), stateSigner: new RequestStateSigner(str_repeat('k', 32))),
+        ));
+        $app->boot();
+        $request = $this->modernRequest('tools/call', ['name' => 'delete_order', 'arguments' => ['orderId' => 7]]);
+        $body = (string) $request->getBody();
+        $request = $request->withBody(\Nyholm\Psr7\Stream::create(str_replace(
+            '"io.modelcontextprotocol\/clientCapabilities":{}',
+            '"io.modelcontextprotocol\/clientCapabilities":{"elicitation":{}}',
+            $body,
+        )));
+
+        $response = $this->kernelFor($app)->handle($request);
+
+        self::assertSame(200, $response->getStatusCode());
+        $result = json_decode((string) $response->getBody(), true)['result'];
+        self::assertSame('input_required', $result['resultType']);
+        self::assertArrayHasKey('confirm', $result['inputRequests']);
+        self::assertIsString($result['requestState']);
+    }
+
+    public function test_a_modern_notification_is_accepted_without_headers(): void
+    {
+        $request = new ServerRequest('POST', '/mcp', body: json_encode([
+            'jsonrpc' => '2.0',
+            'method' => 'notifications/cancelled',
+            'params' => ['requestId' => 1, '_meta' => self::modernMeta()],
+        ]));
+
+        $response = $this->emptyMcpKernel()->handle($request);
+
+        self::assertSame(202, $response->getStatusCode());
+        self::assertSame('', (string) $response->getBody());
+    }
+
+    public function test_a_modern_listen_streams_its_acknowledgement_then_its_completion(): void
+    {
+        $response = $this->emptyMcpKernel()->handle(
+            $this->modernRequest('subscriptions/listen', ['notifications' => ['toolsListChanged' => true]], id: 'listen-1'),
+        );
+
+        self::assertInstanceOf(StreamedResponse::class, $response);
+        self::assertSame('text/event-stream', $response->getHeaderLine('Content-Type'));
+        $events = $this->emit($response);
+        self::assertCount(2, $events);
+
+        $ack = self::frame($events[0]);
+        self::assertSame('notifications/subscriptions/acknowledged', $ack['method']);
+        self::assertSame('listen-1', $ack['params']['_meta']['io.modelcontextprotocol/subscriptionId']);
+        self::assertStringContainsString('"notifications":{}', $events[0]);
+
+        $completion = self::frame($events[1]);
+        self::assertSame('listen-1', $completion['id']);
+        self::assertSame('complete', $completion['result']['resultType']);
+        self::assertSame('listen-1', $completion['result']['_meta']['io.modelcontextprotocol/subscriptionId']);
+    }
+
+    /**
+     * A refusal with a status of its own is settled before a stream could
+     * commit the response to 200.
+     */
+    public function test_a_modern_streamed_request_with_an_unsupported_version_is_a_400_not_a_stream(): void
+    {
+        $response = $this->emptyMcpKernel()->handle(
+            $this->modernRequest('subscriptions/listen', ['notifications' => new stdClass()], version: '2099-01-01'),
+        );
+
+        self::assertNotInstanceOf(StreamedResponse::class, $response);
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(-32022, json_decode((string) $response->getBody(), true)['error']['code']);
+    }
+
+    /**
+     * The client leaves at the first progress frame, as AMPHP and
+     * FrankenPHP observe it: the write fails. The tool's next report
+     * throws instead of emitting, and no final response is written.
+     */
+    public function test_a_modern_call_is_cancelled_once_its_stream_fails_to_write(): void
+    {
+        StreamingProgressRecorder::reset();
+        $connection = new class implements ClientConnectionInterface {
+            #[\Override]
+            public function isGone(): bool
+            {
+                return StreamingProgressRecorder::$writes >= 1;
+            }
+        };
+        $frames = [];
+
+        try {
+            $this->emitCounting($this->modernStreamedCall($connection), $connection, $frames);
+            self::fail('The departure was expected to propagate.');
+        } catch (ClientGoneException) {
+            // expected
+        }
+
+        self::assertCount(1, $frames);
+        self::assertSame('notifications/progress', self::frame($frames[0])['method']);
+        self::assertSame(['before 1: running', 'before 2: cancelled', 'report 2 threw'], StreamingProgressRecorder::$steps);
+        self::assertSame([], EventLoop::getIdentifiers(), 'no fiber or watcher outlives the request');
+    }
+
+    /**
+     * The runtime reports the client gone before anything was written,
+     * as the Kinetis HTTP server observes it: the tool sees the
+     * cancellation before its first report, and nothing is written.
+     */
+    public function test_a_modern_call_is_cancelled_as_soon_as_the_runtime_reports_the_client_gone(): void
+    {
+        StreamingProgressRecorder::reset();
+        $connection = new class implements ClientConnectionInterface {
+            #[\Override]
+            public function isGone(): bool
+            {
+                return true;
+            }
+        };
+        $frames = [];
+
+        $this->emitCounting($this->modernStreamedCall($connection), null, $frames);
+
+        self::assertSame([], $frames);
+        self::assertSame(['before 1: cancelled', 'report 1 threw'], StreamingProgressRecorder::$steps);
+    }
+
+    /**
+     * The same departure on a legacy stream is not a cancellation: the
+     * tool runs to its end with its later messages discarded.
+     */
+    public function test_a_legacy_call_is_not_cancelled_by_a_departure(): void
+    {
+        StreamingProgressRecorder::reset();
+        $connection = new class implements ClientConnectionInterface {
+            #[\Override]
+            public function isGone(): bool
+            {
+                return StreamingProgressRecorder::$writes >= 1;
+            }
+        };
+
+        try {
+            $this->emitCounting(
+                $this->streamedCall(CancellableProgressController::class, 'report_until_cancelled', [], $connection),
+                $connection,
+            );
+            self::fail('The departure was expected to propagate.');
+        } catch (ClientGoneException) {
+            // expected
+        }
+
+        self::assertSame(
+            ['before 1: running', 'before 2: running', 'before 3: running', 'returned'],
+            StreamingProgressRecorder::$steps,
+        );
     }
 
     public function test_malformed_json_is_a_parse_error_with_a_400(): void
@@ -1126,6 +1484,68 @@ final class McpControllerTest extends TestCase
             $router,
             middlewareGroups: ['mcp' => [McpOriginMiddleware::class, ...$extraGroupMiddleware]],
         );
+    }
+
+    /**
+     * A modern POST /mcp request: `_meta` declares $version, and the
+     * headers mirror it, the method and, for `tools/call` and
+     * `resources/read`, the name or URI. A null in $headers removes that
+     * header; any other value replaces it.
+     *
+     * @param array<string, mixed> $params
+     * @param array<string, string|null> $headers
+     */
+    private function modernRequest(
+        string $method,
+        array $params = [],
+        string|int $id = 1,
+        string $version = '2026-07-28',
+        array $headers = [],
+    ): ServerRequest {
+        $request = new ServerRequest('POST', '/mcp', body: json_encode([
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'method' => $method,
+            'params' => [...$params, '_meta' => self::modernMeta($version, $params['_meta'] ?? [])],
+        ]));
+        $mirrored = match ($method) {
+            'tools/call' => ['Mcp-Name' => $params['name']],
+            'resources/read' => ['Mcp-Name' => $params['uri']],
+            default => [],
+        };
+
+        foreach ([...['MCP-Protocol-Version' => $version, 'Mcp-Method' => $method], ...$mirrored, ...$headers] as $name => $value) {
+            $request = $value === null ? $request->withoutHeader($name) : $request->withHeader($name, $value);
+        }
+
+        return $request;
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     * @return array<string, mixed>
+     */
+    private static function modernMeta(string $version = '2026-07-28', array $extra = []): array
+    {
+        return [
+            ...$extra,
+            ProtocolContext::PROTOCOL_VERSION_KEY => $version,
+            ProtocolContext::CLIENT_CAPABILITIES_KEY => new stdClass(),
+        ];
+    }
+
+    private function modernStreamedCall(ClientConnectionInterface $connection): StreamedResponse
+    {
+        $app = $this->appWith(CancellableProgressController::class);
+        $app->boot();
+
+        $response = $this->kernelFor($app)->handle(
+            $this->modernRequest('tools/call', ['name' => 'report_until_cancelled', '_meta' => ['progressToken' => 'tok']]),
+            $connection,
+        );
+        self::assertInstanceOf(StreamedResponse::class, $response);
+
+        return $response;
     }
 
     private function mcpToolsListRequest(): ServerRequest

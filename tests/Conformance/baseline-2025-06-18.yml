@@ -1,0 +1,30 @@
+# Known failures of the MCP conformance suite against this fixture at
+# spec revision 2025-06-18. A scenario listed here that starts passing, or
+# any other scenario that starts failing, fails the run.
+server:
+  # Logging, completion, prompts, sampling and subscriptions are not part
+  # of this server.
+  - logging-set-level
+  - completion-complete
+  - tools-call-with-logging
+  - tools-call-sampling
+  - resources-subscribe
+  - resources-unsubscribe
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+
+  # Elicitation reaches a tool as a multi round-trip request, not as a
+  # server-initiated elicitation/create request during the call.
+  - tools-call-elicitation
+
+  # A tool result carries text only, and a resource has no blob or
+  # URI-template form.
+  - tools-call-image
+  - tools-call-audio
+  - tools-call-embedded-resource
+  - tools-call-mixed-content
+  - resources-read-binary
+  - resources-templates-read
