@@ -166,7 +166,7 @@ final readonly class McpController
             return $this->json(JsonRpcCodec::errorEnvelope($id, $e), 400);
         }
 
-        if ($this->wantsProgressStream($message) || $message['method'] === 'subscriptions/listen') {
+        if ($this->wantsProgressStream($message) || ($message['method'] ?? null) === 'subscriptions/listen') {
             return $this->stream($message, true);
         }
 
@@ -208,7 +208,7 @@ final readonly class McpController
             return 'The "Mcp-Method" header is required.';
         }
 
-        if ($method !== $message['method']) {
+        if ($method !== ($message['method'] ?? null)) {
             return 'The "Mcp-Method" header does not match the request method.';
         }
 
@@ -467,6 +467,7 @@ final readonly class McpController
                 }
 
                 $written = true;
+                /** @var Suspension<null>|null $caller */
                 $wake($caller);
             });
 
@@ -477,6 +478,7 @@ final readonly class McpController
 
                 $reporter = EventLoop::getSuspension();
                 $pending[] = [self::event($payload), $reporter];
+                /** @var Suspension<null>|null $consumer */
                 $wake($consumer);
                 $reporter->suspend();
             };
@@ -495,6 +497,7 @@ final readonly class McpController
                 }
             } finally {
                 $finished = true;
+                /** @var Suspension<null>|null $consumer */
                 $wake($consumer);
 
                 while (!$written) {
@@ -510,7 +513,7 @@ final readonly class McpController
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * @param array<mixed> $payload
      */
     private static function event(array $payload): ServerEvent
     {

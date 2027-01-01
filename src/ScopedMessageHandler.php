@@ -82,7 +82,10 @@ final readonly class ScopedMessageHandler implements MessageHandler
             $scope->dispose();
         } catch (Throwable $failure) {
             SafeLogger::logFrom(
-                fn (): LoggerInterface => $this->app->get(LoggerInterface::class),
+                function (): LoggerInterface {
+                    /** @var LoggerInterface */
+                    return $this->app->get(LoggerInterface::class);
+                },
                 LogLevel::ERROR,
                 'Request scope disposal failed while handling a stdio MCP message, after the response was already computed: {message}',
                 ['message' => $failure->getMessage(), 'exception' => $failure],

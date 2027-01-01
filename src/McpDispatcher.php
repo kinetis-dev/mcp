@@ -96,7 +96,7 @@ final class McpDispatcher
      * or cancellation is thrown through the tool by its elicit() or its
      * progress report.
      *
-     * @param array<string, mixed> $arguments
+     * @param array<array-key, mixed> $arguments
      * @param (Closure(Throwable): bool)|null $stops whether a throwable
      *        leaving the tool is the caller stopping the call
      * @throws ValidationException
@@ -109,6 +109,7 @@ final class McpDispatcher
         ?Elicitation $elicitation = null,
         ?Closure $stops = null,
     ): mixed {
+        /** @var object $controller */
         $controller = ($scope ?? $this->container)->get($tool->controllerClass);
         $key = "{$tool->controllerClass}::{$tool->controllerMethod}";
         $plan = $this->bindingPlans[$key]
@@ -122,7 +123,7 @@ final class McpDispatcher
         try {
             // McpRegistry only ever registers public methods, same
             // reflection-free-invocation guarantee Dispatcher relies on.
-            $result = $controller->{$tool->controllerMethod}(...$resolved);
+            $result = $controller->{$tool->controllerMethod}(...$resolved); // @phpstan-ignore method.dynamicName
             $telemetry->toolCallEnded($token, null);
 
             return $result;
@@ -140,7 +141,7 @@ final class McpDispatcher
      * Binds $arguments as callTool() would, without resolving the tool's
      * controller or invoking it: what a task checks before it is started.
      *
-     * @param array<string, mixed> $arguments
+     * @param array<array-key, mixed> $arguments
      * @throws ValidationException
      */
     public function validateArguments(ToolDefinition $tool, array $arguments): void
@@ -157,6 +158,7 @@ final class McpDispatcher
      */
     public function readResource(ResourceDefinition $resource, ?ContainerInterface $scope = null): mixed
     {
+        /** @var object $controller */
         $controller = ($scope ?? $this->container)->get($resource->controllerClass);
         $key = "{$resource->controllerClass}::{$resource->controllerMethod}";
         $plan = $this->bindingPlans[$key]
@@ -167,7 +169,8 @@ final class McpDispatcher
         $token = Telemetry::global()->resourceReadStarted($resource->uri);
 
         try {
-            return $controller->{$resource->controllerMethod}(...$resolved);
+            // McpRegistry only ever registers public methods.
+            return $controller->{$resource->controllerMethod}(...$resolved); // @phpstan-ignore method.dynamicName
         } finally {
             Telemetry::global()->resourceReadEnded($token);
         }
@@ -248,7 +251,7 @@ final class McpDispatcher
      * the only difference between them is how $plan was obtained.
      *
      * @param list<McpBindingPlanParameter> $plan
-     * @param array<string, mixed> $arguments
+     * @param array<array-key, mixed> $arguments
      * @return array<string, mixed>
      * @throws ValidationException
      */
@@ -381,6 +384,7 @@ final class McpDispatcher
             }
 
             if (is_array($value)) {
+                /** @var array<array-key, mixed> $value decoded from a JSON object or a JSON list, passed to Hydrator unchanged */
                 return Hydrator::hydrate($dtoClass, $value, $this->hydrationPlans[$dtoClass] ?? null, InputSource::Json);
             }
 

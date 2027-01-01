@@ -155,9 +155,12 @@ final readonly class RequestStateSigner
             throw self::rejected('carries more rounds than a call may take');
         }
 
+        /** @var array<string, mixed> $answers a JSON object's members */
+        $answers = get_object_vars($payload->answers);
+
         return [
             'round' => $payload->round,
-            'answers' => get_object_vars($payload->answers),
+            'answers' => $answers,
             'pending' => $payload->pending,
         ];
     }

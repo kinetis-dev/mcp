@@ -71,6 +71,7 @@ final class Elicitation
      */
     public function elicit(string $key, string $message, array $requestedSchema): ElicitationResponse
     {
+        // @phpstan-ignore offsetAccess.notFound (elicitAll() answers every key it is asked, or throws)
         return $this->elicitAll([$key => new ElicitationRequest($message, $requestedSchema)])[$key];
     }
 
@@ -100,6 +101,7 @@ final class Elicitation
         $missing = [];
 
         foreach ($requests as $key => $request) {
+            // @phpstan-ignore cast.useless (PHP stores a numeric-string key such as "42" as an int)
             $key = (string) $key;
 
             if (array_key_exists($key, $this->answers)) {
@@ -124,7 +126,8 @@ final class Elicitation
         $ordered = [];
 
         foreach (array_keys($requests) as $key) {
-            $ordered[(string) $key] = $responses[(string) $key];
+            // @phpstan-ignore offsetAccess.notFound (every requested key was answered above, or the call threw)
+            $ordered[$key] = $responses[$key];
         }
 
         return $ordered;

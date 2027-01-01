@@ -333,7 +333,7 @@ final class McpRegistry implements CacheableDiscoveryInterface
      * already present in the loaded artifact is the same safe no-op it
      * would be after a live registration.
      *
-     * @param array<string, mixed> $data
+     * @param array<mixed> $data
      * @throws CacheArtifactExceptionInterface
      */
     #[\Override]

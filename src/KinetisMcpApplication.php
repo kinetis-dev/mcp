@@ -491,7 +491,7 @@ final readonly class KinetisMcpApplication implements McpApplication, McpTasks
      * Public so an in-process caller of {@see McpDispatcher::callTool()}
      * binds arguments exactly as an MCP call does.
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed> member names to values; PHP keeps a numeric name as an int key
      */
     public static function hydrationArguments(stdClass $arguments): array
     {
